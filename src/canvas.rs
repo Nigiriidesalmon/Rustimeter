@@ -1,0 +1,284 @@
+//! One premultiplied BGRA DIB shared by GDI+ and UpdateLayeredWindow.
+use std::{
+    os::windows::ffi::OsStrExt,
+    path::Path,
+    ptr::{null, null_mut},
+};
+use windows_sys::{
+    Win32::{
+        Foundation::{HWND, POINT, SIZE},
+        Graphics::{Gdi::*, GdiPlus::*},
+        UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
+    },
+    core::{GUID, w},
+};
+
+pub struct Runtime(usize);
+impl Runtime {
+    pub fn start() -> Result<Self, String> {
+        let mut token = 0;
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            SuppressExternalCodecs: 1,
+            ..Default::default()
+        };
+        if unsafe { GdiplusStartup(&mut token, &input, null_mut()) } != 0 {
+            return Err("No se pudo iniciar GDI+.".into());
+        }
+        Result::Ok(Self(token))
+    }
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe {
+            GdiplusShutdown(self.0);
+        }
+    }
+}
+#[derive(Default)]
+pub struct Canvas {
+    dc: HDC,
+    dib: HBITMAP,
+    previous: HGDIOBJ,
+    image: *mut GpBitmap,
+    g: *mut GpGraphics,
+    family: *mut GpFontFamily,
+    format: *mut GpStringFormat,
+    width: i32,
+    height: i32,
+}
+struct Stroke(*mut GpPen);
+impl Drop for Stroke {
+    fn drop(&mut self) {
+        unsafe {
+            GdipDeletePen(self.0);
+        }
+    }
+}
+struct Fill(*mut GpSolidFill);
+impl Drop for Fill {
+    fn drop(&mut self) {
+        unsafe {
+            GdipDeleteBrush(self.0.cast());
+        }
+    }
+}
+fn stroke(color: u32, weight: f32) -> Stroke {
+    let mut pen = null_mut();
+    unsafe {
+        GdipCreatePen1(color, weight, UnitWorld, &mut pen);
+        GdipSetPenStartCap(pen, LineCapRound);
+        GdipSetPenEndCap(pen, LineCapRound);
+        GdipSetPenLineJoin(pen, LineJoinRound);
+    }
+    Stroke(pen)
+}
+fn fill(color: u32) -> Fill {
+    let mut brush = null_mut();
+    unsafe {
+        GdipCreateSolidFill(color, &mut brush);
+    }
+    Fill(brush)
+}
+
+impl Canvas {
+    pub fn new(width: f32, height: f32, scale: f32) -> Result<Self, String> {
+        let mut c = Self {
+            width: (width * scale).round() as i32,
+            height: (height * scale).round() as i32,
+            ..Default::default()
+        };
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: c.width,
+                biHeight: -c.height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // The DIB backing store stays alive until after the GDI+ image is released.
+        let mut pixels = null_mut();
+        unsafe {
+            c.dc = CreateCompatibleDC(null_mut());
+            c.dib = CreateDIBSection(c.dc, &info, DIB_RGB_COLORS, &mut pixels, null_mut(), 0);
+            if c.dc.is_null() || c.dib.is_null() || pixels.is_null() {
+                return Err("Error de memoria gráfica.".into());
+            }
+            c.previous = SelectObject(c.dc, c.dib);
+            const PARGB32: i32 = 0xE200B;
+            if GdipCreateBitmapFromScan0(
+                c.width,
+                c.height,
+                4 * c.width,
+                PARGB32,
+                pixels.cast(),
+                &mut c.image,
+            ) != 0
+                || GdipGetImageGraphicsContext(c.image.cast(), &mut c.g) != 0
+                || GdipCreateFontFamilyFromName(w!("Segoe UI"), null_mut(), &mut c.family) != 0
+                || GdipCreateStringFormat(
+                    StringFormatFlagsNoWrap | StringFormatFlagsNoClip,
+                    0,
+                    &mut c.format,
+                ) != 0
+            {
+                return Err("No se pudo preparar el lienzo o la fuente Segoe UI.".into());
+            }
+            GdipSetStringFormatLineAlign(c.format, StringAlignmentCenter);
+            GdipSetSmoothingMode(c.g, SmoothingModeAntiAlias);
+            GdipSetTextRenderingHint(c.g, TextRenderingHintAntiAliasGridFit);
+            GdipScaleWorldTransform(c.g, scale, scale, MatrixOrderPrepend);
+        }
+        Result::Ok(c)
+    }
+
+    pub fn clear(&self) {
+        unsafe {
+            GdipGraphicsClear(self.g, 0);
+        }
+    }
+    pub fn show(&self, window: HWND, opacity: u8) -> bool {
+        let size = SIZE {
+            cx: self.width,
+            cy: self.height,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            SourceConstantAlpha: opacity,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+            BlendFlags: 0,
+        };
+        unsafe {
+            GdipFlush(self.g, FlushIntentionSync);
+            UpdateLayeredWindow(
+                window,
+                null_mut(),
+                null(),
+                &size,
+                self.dc,
+                &POINT::default(),
+                0,
+                &blend,
+                ULW_ALPHA,
+            ) != 0
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let png = GUID::from_u128(0x557cf406_1a04_11d3_9a73_0000f81ef32e);
+        let rc = unsafe {
+            GdipFlush(self.g, FlushIntentionSync);
+            GdipSaveImageToFile(self.image.cast(), file.as_ptr(), &png, null())
+        };
+        if rc != 0 {
+            return Err(format!("Error de PNG ({rc})."));
+        }
+        Result::Ok(())
+    }
+
+    pub fn rect(&self, x: f32, y: f32, width: f32, height: f32, radius: f32, color: u32) {
+        let brush = fill(color);
+        let mut path = null_mut();
+        let d = (radius * 2.).min(width).min(height);
+        let (right, bottom) = (x + width - d, y + height - d);
+        unsafe {
+            GdipCreatePath(FillModeWinding, &mut path);
+            for (px, py, a) in [
+                (x, y, 180.),
+                (right, y, 270.),
+                (right, bottom, 0.),
+                (x, bottom, 90.),
+            ] {
+                GdipAddPathArc(path, px, py, d, d, a, 90.);
+            }
+            GdipClosePathFigure(path);
+            GdipFillPath(self.g, brush.0.cast(), path);
+            GdipDeletePath(path);
+        }
+    }
+    pub fn dot(&self, x: f32, y: f32, r: f32, color: u32) {
+        let b = fill(color);
+        unsafe {
+            GdipFillEllipse(self.g, b.0.cast(), x - r, y - r, r * 2., r * 2.);
+        }
+    }
+    pub fn arc(&self, x: f32, y: f32, r: f32, fraction: f32, weight: f32, color: u32) {
+        let p = stroke(color, weight);
+        unsafe {
+            GdipDrawArc(
+                self.g,
+                p.0,
+                x - r,
+                y - r,
+                r * 2.,
+                r * 2.,
+                -90.,
+                fraction.clamp(0., 1.) * 360.,
+            );
+        }
+    }
+    pub fn line(&self, points: &[(f32, f32)], weight: f32, color: u32) {
+        let p = stroke(color, weight);
+        let pts: Vec<_> = points.iter().map(|&(x, y)| PointF { X: x, Y: y }).collect();
+        unsafe {
+            GdipDrawLines(self.g, p.0, pts.as_ptr(), pts.len() as i32);
+        }
+    }
+    pub fn text(&self, x: f32, y: f32, size: f32, bold: bool, color: u32, s: &str) {
+        let brush = fill(color);
+        let mut font = null_mut();
+        let chars: Vec<_> = s.encode_utf16().collect();
+        let rect = RectF {
+            X: x - size * 0.15,
+            Y: y - 16.,
+            Width: 400.,
+            Height: 32.,
+        };
+        unsafe {
+            if GdipCreateFont(self.family, size, i32::from(bold), UnitPixel, &mut font) == 0 {
+                GdipDrawString(
+                    self.g,
+                    chars.as_ptr(),
+                    chars.len() as i32,
+                    font,
+                    &rect,
+                    self.format,
+                    brush.0.cast(),
+                );
+                GdipDeleteFont(font);
+            }
+        }
+    }
+}
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.format.is_null() {
+                GdipDeleteStringFormat(self.format);
+            }
+            if !self.family.is_null() {
+                GdipDeleteFontFamily(self.family);
+            }
+            if !self.g.is_null() {
+                GdipDeleteGraphics(self.g);
+            }
+            if !self.image.is_null() {
+                GdipDisposeImage(self.image.cast());
+            }
+            if !self.previous.is_null() {
+                SelectObject(self.dc, self.previous);
+            }
+            if !self.dib.is_null() {
+                DeleteObject(self.dib);
+            }
+            if !self.dc.is_null() {
+                DeleteDC(self.dc);
+            }
+        }
+    }
+}
