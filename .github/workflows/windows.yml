@@ -9,7 +9,9 @@ jobs:
       CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
       RUSTFLAGS: "-D warnings -C target-feature=+crt-static"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Prepare Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-pc-windows-msvc
       - run: cargo +stable fmt --check
