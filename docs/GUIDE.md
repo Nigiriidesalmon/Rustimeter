@@ -57,7 +57,7 @@ Rustimeter checks CPU providers in order and periodically rechecks availability.
 
 1. **HWiNFO**. Open Sensors and enable *Shared Memory Support*. Rustimeter reads `Global\HWiNFO_SENS_SM2` in read-only mode and discards stale readings or invalid headers.
 2. **LibreHardwareMonitor**, then **OpenHardwareMonitor**. Keep the provider open. Rustimeter queries the Sensor class under `root\LibreHardwareMonitor` or `root\OpenHardwareMonitor` via COM and WMI. No web server is required.
-3. **Windows**. PDH supplies CPU usage and clock speed. If usage is unavailable, the HUD uses the difference between samples of `GetSystemTimes`. Windows may report nominal frequency instead of per-core turbo speeds.
+3. **Windows**. PDH supplies CPU usage and clock speed. If usage is unavailable, the HUD uses the difference between samples of `GetSystemTimes`. The HUD estimates the average active CPU clock over each interval from the Windows reference (`~MHz`) and uncapped `% Processor Performance`. This includes boost and can differ from the peak of an individual core. If either input is missing, Diagnostics flags the fallback to `Processor Frequency`, which may stay at the nominal value.
 
 Package power and Tctl/Tdie or package temperature are preferred. A dash indicates missing data. Rustimeter installs no drivers. External providers manage their own hardware access.
 

@@ -30,7 +30,7 @@ pub struct Gpu {
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Sample {
     pub cpu: Option<f32>,
-    pub mhz: Option<f32>,
+    pub clock: Option<sensors::pdh::Clock>,
     pub provider: Provider,
     pub sensors: Sensors,
     pub gpu: Gpu,
@@ -42,7 +42,7 @@ impl Sample {
     pub fn demo() -> Self {
         Self {
             cpu: Some(34.),
-            mhz: Some(4380.),
+            clock: Some(sensors::pdh::Clock::Reported(4380.)),
             provider: Provider::Demo,
             sensors: Sensors {
                 temp: Some(48.),
@@ -116,7 +116,7 @@ impl Monitor {
     }
     pub fn sample(&mut self) -> Sample {
         let (sensors, provider) = self.external.read();
-        let (mhz, pdh_load) = self
+        let (clock, pdh_load) = self
             .pdh
             .as_mut()
             .map(sensors::pdh::Counters::read)
@@ -126,7 +126,7 @@ impl Monitor {
         self.previous = now;
         Sample {
             cpu: pdh_load.or(cpu),
-            mhz,
+            clock,
             provider,
             ram: ram(),
             gpu: self.nv.as_ref().map(Nvml::sample).unwrap_or_default(),

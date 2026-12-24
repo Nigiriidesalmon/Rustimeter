@@ -195,7 +195,17 @@ fn diagnosis(h: &Hud) -> String {
         h.config.theme.label(),
         h.config.refresh_ms,
         value(s.cpu, "%"),
-        value(s.mhz, "MHz"),
+        match s.clock {
+            Some(sensors::pdh::Clock::Estimated(mhz)) => format!(
+                "{mhz:.1} MHz ({})",
+                lang.text("media estimada", "estimated average")
+            ),
+            Some(sensors::pdh::Clock::Reported(mhz)) if !h.demo => format!(
+                "{mhz:.1} MHz ({})",
+                lang.text("Windows, puede ser nominal", "Windows, may be nominal")
+            ),
+            clock => value(clock.map(sensors::pdh::Clock::mhz), "MHz"),
+        },
         value(s.sensors.temp, "°C"),
         value(s.sensors.power, "W"),
         value(s.gpu.load, "%"),

@@ -59,7 +59,7 @@ El visor busca datos válidos en este orden y vuelve a comprobar la disponibilid
 
 1. **HWiNFO**. Abre los sensores y activa *Shared Memory Support*. Rustimeter lee `Global\HWiNFO_SENS_SM2` en modo de solo lectura y descarta cabeceras inválidas o muestras antiguas. Si el programa deja de compartir lecturas, comprueba el estado de la opción en HWiNFO.
 2. **LibreHardwareMonitor** y después **OpenHardwareMonitor**. Mantén abierto uno de ellos y comprueba que detecta la CPU. El lector consulta la clase Sensor en `root\LibreHardwareMonitor` o `root\OpenHardwareMonitor` mediante COM y WMI. No necesitas activar un servidor web.
-3. **Windows**. PDH proporciona carga y frecuencia. Si la carga no está disponible, se usa la diferencia de tiempos de procesador de `GetSystemTimes`. La frecuencia publicada por Windows puede coincidir con la nominal y no refleja necesariamente el turbo de cada núcleo.
+3. **Windows**. PDH proporciona carga y frecuencia. Si la carga no está disponible, se usa la diferencia de tiempos de procesador de `GetSystemTimes`. El HUD estima la frecuencia media durante la actividad de la CPU con la referencia de Windows (`~MHz`) y el contador `% Processor Performance` sin limitarlo al 100 %. Así puede reflejar el turbo. La cifra resume el intervalo de muestreo y puede diferir del pico de un núcleo. Si falta una de esas lecturas, Diagnóstico indica que se usa `Processor Frequency`, que puede quedarse en la frecuencia nominal.
 
 Se prioriza Tctl/Tdie o la lectura del paquete de CPU y la potencia del paquete. Si solo existe una medida, la otra queda sin valor. Cada proveedor externo gestiona su propio acceso al hardware. Rustimeter lee los sensores sin instalar controladores ni pedir permisos de administrador.
 

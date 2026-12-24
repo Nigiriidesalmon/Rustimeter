@@ -61,7 +61,7 @@ Look for the pulse icon near the clock or under the hidden icons arrow. Click it
 | Metric | Source and requirements |
 | --- | --- |
 | FPS, 1% low and frame time | ETW events from the foreground process. The 1% low requires 100 intervals. Vulkan coverage depends on the driver. |
-| CPU load and clock speed | Windows performance counters. The reported frequency may be nominal. |
+| CPU load and clock speed | Windows counters provide CPU usage and an estimated average clock. Diagnostics flags the fallback reading. |
 | CPU temperature and power | HWiNFO with shared memory, LibreHardwareMonitor or OpenHardwareMonitor. |
 | GPU load, VRAM, temperature and power | NVML on the first available NVIDIA GPU. Supported readings depend on the GPU and driver. |
 | RAM | Used and total physical memory in GiB as reported by Windows. |

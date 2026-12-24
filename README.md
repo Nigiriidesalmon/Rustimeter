@@ -61,7 +61,7 @@ El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos
 | Métrica | Fuente y requisitos |
 | --- | --- |
 | FPS, 1% low y tiempo por fotograma | Eventos ETW del proceso en primer plano. El 1% low requiere al menos 100 intervalos. La cobertura de Vulkan depende del controlador. |
-| Carga y frecuencia de CPU | Contadores de Windows. La frecuencia puede ser la nominal. |
+| Carga y frecuencia de CPU | Carga y frecuencia media estimada con los contadores de Windows. Diagnóstico identifica la lectura de respaldo. |
 | Temperatura y potencia de CPU | HWiNFO con memoria compartida, LibreHardwareMonitor u OpenHardwareMonitor. |
 | Carga, VRAM, temperatura y potencia de GPU | Primera GPU NVIDIA disponible mediante NVML. Las lecturas dependen del modelo y del controlador. |
 | RAM | Memoria física utilizada y total en GiB, según Windows. |

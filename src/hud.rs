@@ -187,7 +187,8 @@ impl Hud {
     }
     fn clock(&self) -> String {
         self.sample
-            .mhz
+            .clock
+            .map(crate::sensors::pdh::Clock::mhz)
             .map_or_else(|| "—".into(), |v| format!("{:.2} GHz", v / 1000.))
     }
     fn low(&self) -> String {
