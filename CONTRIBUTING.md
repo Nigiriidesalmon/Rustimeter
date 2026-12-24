@@ -6,6 +6,7 @@ Para proponer un cambio, crea una rama, añade una prueba y ejecuta la secuencia
 
 ## Comprobaciones manuales
 
+- Con cada intervalo de actualización, arrastra el HUD durante varios segundos. Repite con Ajustes y deja abierto Diagnóstico durante varios intervalos. Comprueba que tras soltar el ratón o cerrar el cuadro vuelven a llegar lecturas nuevas.
 - Comprueba que tanto el clic derecho como el botón de tres puntos abren Ajustes. Arrastra el HUD entre dos monitores y vuelve a abrirlo con una escala diferente.
 - Prueba opacidades de 0, 50 y 100 %. Confirma que el texto sigue siendo legible y que se mantiene el arrastre.
 - Cambia de estilo, paleta, intervalo y módulos. Cierra y abre el visor. Comprueba también Frametime sin FPS y viceversa.

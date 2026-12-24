@@ -1,8 +1,12 @@
-# Ferrite HUD · 0.2.0
+# Ferrite HUD · 0.2.1
 
 Visor de rendimiento para Windows x64, escrito en Rust. Utiliza ventanas Win32 y GDI+ con transparencia por píxel. Las métricas se obtienen fuera del hilo de la interfaz.
 
 ![Cards con paleta Mint y valores de demostración](docs/demo.png)
+
+## Corrección de la actualización de métricas
+
+La versión 0.2.1 corrige un bloqueo de las cifras al mover el visor o consultar Diagnóstico. La ventana conserva la última muestra disponible y recupera las actualizaciones aunque Windows haya consumido el aviso anterior. Al actualizar, cierra la instancia anterior y abre el nuevo ejecutable. Se conservan las preferencias.
 
 ## Primer uso
 

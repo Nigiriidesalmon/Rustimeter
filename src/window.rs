@@ -12,7 +12,10 @@ use crate::{
 use std::{
     os::windows::ffi::OsStrExt,
     ptr::{null, null_mut},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -183,12 +186,15 @@ fn drag(h: HWND, pt: POINT) {
 }
 struct Poller {
     rates: Sender<u32>,
-    data: Receiver<Sample>,
+    // The sample and the notification have independent lifetimes. A Windows
+    // modal loop can consume SAMPLE without running Window::receive.
+    latest: Arc<Mutex<Option<Sample>>>,
 }
 impl Poller {
     fn new(h: HWND, port: Option<u16>, refresh: u32) -> Self {
         let (rates, rx) = mpsc::channel();
-        let (tx, data) = mpsc::sync_channel(1);
+        let latest = Arc::new(Mutex::new(None));
+        let output = Arc::downgrade(&latest);
         let window = h as usize;
         thread::spawn(move || {
             let mut monitor = Monitor::new(port);
@@ -205,18 +211,23 @@ impl Poller {
                     _ => {}
                 }
                 deadline = Instant::now() + interval;
-                match tx.try_send(monitor.sample()) {
-                    Ok(()) => unsafe {
-                        if PostMessageW(window as HWND, SAMPLE, 0, 0) == 0 {
-                            break;
-                        }
-                    },
-                    Err(mpsc::TrySendError::Disconnected(_)) => break,
-                    Err(mpsc::TrySendError::Full(_)) => {}
+                // Never wait on the UI or hold the lock while reading hardware.
+                let sample = monitor.sample();
+                let Some(slot) = output.upgrade() else {
+                    break;
+                };
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(sample);
+                // Notify even if we overwrote an unread value. The next tick
+                // also retries a transient PostMessage failure (e.g. queue full).
+                unsafe {
+                    PostMessageW(window as HWND, SAMPLE, 0, 0);
                 }
             }
         });
-        Self { rates, data }
+        Self { rates, latest }
+    }
+    fn take(&self) -> Option<Sample> {
+        self.latest.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 }
 struct Panel {
@@ -452,6 +463,7 @@ impl Window {
             }
             Action::Info => {
                 message(self.panel.h, &crate::diagnosis(&self.hud));
+                self.receive();
                 return Ok(());
             }
             Action::Admin => {
@@ -500,6 +512,7 @@ impl Window {
                     self.apply(a, x)?;
                 } else if y < 56. {
                     drag(self.panel.h, m.pt);
+                    self.receive();
                 }
             }
             WM_LBUTTONUP => {
@@ -585,24 +598,28 @@ impl Window {
         }
         Ok(true)
     }
-    fn receive(&mut self) {
-        if let Some(mut sample) = self.poller.as_ref().and_then(|p| p.data.try_recv().ok()) {
-            if self.capture.as_ref().is_some_and(Capture::stopped) {
-                self.capture.take();
-                self.hud.clear_frames();
-                self.hud.fps_error = Some(ERROR_OPERATION_ABORTED);
-            }
-            sample.frames = self.capture.as_ref().and_then(Capture::sample);
-            self.hud.record(sample);
+    fn receive(&mut self) -> bool {
+        let Some(mut sample) = self.poller.as_ref().and_then(Poller::take) else {
+            return false;
+        };
+        if self.capture.as_ref().is_some_and(Capture::stopped) {
+            self.capture.take();
+            self.hud.clear_frames();
+            self.hud.fps_error = Some(ERROR_OPERATION_ABORTED);
         }
+        sample.frames = self.capture.as_ref().and_then(Capture::sample);
+        self.hud.record(sample);
+        true
     }
     fn smoke(&mut self) -> Result<(), String> {
-        if let Some(poller) = &self.poller {
-            let sample = poller
-                .data
-                .recv_timeout(Duration::from_secs(8))
-                .map_err(|e| e.to_string())?;
-            self.hud.record(sample);
+        if self.poller.is_some() {
+            let until = Instant::now() + Duration::from_secs(8);
+            while !self.receive() {
+                if Instant::now() >= until {
+                    return Err("No se recibió la primera muestra.".into());
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
         }
         self.panel.align(self.h)?;
         self.panel.open = true;
@@ -662,7 +679,11 @@ impl Window {
             match m.message {
                 FINISH => break,
                 DISMISS => self.hide(),
-                SAMPLE => self.receive(),
+                SAMPLE => {
+                    if !self.receive() {
+                        continue;
+                    }
+                }
                 WM_HOTKEY if m.wParam == 1 && self.locked => self.apply(Action::Through, 0.)?,
                 DPI_CHANGED => self.resize()?,
                 WM_MOUSEMOVE => {
@@ -685,6 +706,7 @@ impl Window {
                 WM_LBUTTONDOWN => match hit() {
                     Hit::Drag => {
                         drag(self.h, m.pt);
+                        self.receive();
                         self.save();
                     }
                     Hit::Close => break,
@@ -739,4 +761,66 @@ pub fn run(opts: &Options) -> Result<(), String> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     Window::new(opts)?.run(opts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn next_notification(h: HWND, timeout: Duration) -> MSG {
+        let until = Instant::now() + timeout;
+        let mut m = MSG::default();
+        loop {
+            if unsafe { PeekMessageW(&mut m, h, SAMPLE, SAMPLE, PM_REMOVE) } != 0 {
+                return m;
+            }
+            assert!(
+                Instant::now() < until,
+                "sampler failed to signal after a consumed notification"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn updates_resume_after_nested_message_loop() {
+        let _runtime = crate::canvas::Runtime::start().unwrap();
+        let opts = Options {
+            smoke: true,
+            cfg: Config {
+                refresh_ms: 250,
+                capture: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut window = Window::new(&opts).unwrap();
+        // Windows moves and modal dialogs can dispatch the notification without
+        // ever passing through our normal GetMessage loop. Leave the data unread.
+        let first = next_notification(window.h, Duration::from_secs(8));
+        dispatch(&first);
+        let second = next_notification(window.h, Duration::from_secs(2));
+        dispatch(&second);
+        assert!(window.hud.sample.ram.is_none());
+        next_notification(window.h, Duration::from_secs(2));
+        assert!(window.receive());
+        assert!(!window.receive(), "no backlog of stale samples");
+        assert!(window.hud.sample.ram.is_some());
+        // A normal update after recovery must still arrive.
+        next_notification(window.h, Duration::from_secs(2));
+        assert!(window.receive());
+        window.redraw().unwrap();
+        // Exercise the slow setting after a rate change, including the fast
+        // path used on return from a native drag or the diagnostic dialog.
+        for rate in [500, 1000] {
+            window.apply(Action::Rate(rate), 0.).unwrap();
+            let timeout = Duration::from_secs(4);
+            dispatch(&next_notification(window.h, timeout));
+            dispatch(&next_notification(window.h, timeout));
+            assert!(window.receive());
+            assert!(!window.receive());
+            next_notification(window.h, timeout);
+            assert!(window.receive());
+        }
+    }
 }

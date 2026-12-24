@@ -1,4 +1,4 @@
-Ferrite HUD 0.2.0 — dependency notices
+Ferrite HUD 0.2.1 — dependency notices
 Crate versions correspond to Cargo.lock. Some target-specific packages are not linked on this platform.
 Rust standard library notices are provided with the Windows build in RUST-LIBRARY.html.
 
