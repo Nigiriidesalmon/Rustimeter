@@ -1,0 +1,252 @@
+//! Settings shared by the HUD, the settings panel and the sampler.
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{self, Write},
+    os::windows::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    #[default]
+    Cards,
+    Minimal,
+    Vibrant,
+}
+impl Layout {
+    pub const ALL: [Self; 3] = [Self::Cards, Self::Minimal, Self::Vibrant];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cards => "Cards",
+            Self::Minimal => "Minimal",
+            Self::Vibrant => "Vibrant",
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Mint,
+    Amethyst,
+    Amber,
+    Cyan,
+    Monochrome,
+    Thermal,
+}
+impl Theme {
+    pub const ALL: [Self; 6] = [
+        Self::Mint,
+        Self::Amethyst,
+        Self::Amber,
+        Self::Cyan,
+        Self::Monochrome,
+        Self::Thermal,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Mint => "Mint",
+            Self::Amethyst => "Amethyst",
+            Self::Amber => "Amber",
+            Self::Cyan => "Cyan",
+            Self::Monochrome => "Monochrome",
+            Self::Thermal => "Thermal",
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Module {
+    Fps,
+    Cpu,
+    Gpu,
+    Ram,
+    Frame,
+}
+impl Module {
+    pub const ALL: [Self; 5] = [Self::Fps, Self::Cpu, Self::Gpu, Self::Ram, Self::Frame];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fps => "FPS",
+            Self::Cpu => "CPU",
+            Self::Gpu => "GPU",
+            Self::Ram => "RAM",
+            Self::Frame => "Frametime",
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modules {
+    pub fps: bool,
+    pub cpu: bool,
+    pub gpu: bool,
+    pub ram: bool,
+    pub frametime: bool,
+}
+impl Default for Modules {
+    fn default() -> Self {
+        Self {
+            fps: true,
+            cpu: true,
+            gpu: true,
+            ram: true,
+            frametime: true,
+        }
+    }
+}
+impl Modules {
+    pub fn has(self, m: Module) -> bool {
+        match m {
+            Module::Fps => self.fps,
+            Module::Cpu => self.cpu,
+            Module::Gpu => self.gpu,
+            Module::Ram => self.ram,
+            Module::Frame => self.frametime,
+        }
+    }
+    pub fn flip(&mut self, m: Module) {
+        let b = match m {
+            Module::Fps => &mut self.fps,
+            Module::Cpu => &mut self.cpu,
+            Module::Gpu => &mut self.gpu,
+            Module::Ram => &mut self.ram,
+            Module::Frame => &mut self.frametime,
+        };
+        *b = !*b;
+    }
+    pub fn visible(self) -> impl Iterator<Item = Module> {
+        Module::ALL.into_iter().filter(move |&m| self.has(m))
+    }
+}
+
+pub const RATES: [u32; 3] = [250, 500, 1000];
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub layout: Layout,
+    pub theme: Theme,
+    pub opacity: u8,
+    pub scale: u16,
+    pub refresh_ms: u32,
+    pub modules: Modules,
+    pub compact: bool,
+    pub click_through: bool,
+    pub position: Option<[i32; 2]>,
+    pub capture: bool,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            layout: Layout::Cards,
+            theme: Theme::Mint,
+            opacity: 100,
+            scale: 100,
+            refresh_ms: 500,
+            modules: Modules::default(),
+            compact: false,
+            click_through: false,
+            position: None,
+            capture: true,
+        }
+    }
+}
+impl Config {
+    pub fn wants_fps(&self) -> bool {
+        self.capture && (self.modules.fps || self.modules.frametime)
+    }
+    pub fn zoom(&self) -> f32 {
+        self.scale as f32 / 100.
+    }
+    pub fn path() -> Option<PathBuf> {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("FerriteHUD").join("config.json"))
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .map(|p| p.with_file_name("config.json"))
+            })
+    }
+    pub fn load(path: &Path) -> Self {
+        let mut cfg: Self = fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        cfg.opacity = cfg.opacity.min(100);
+        cfg.scale = cfg.scale.clamp(75, 300);
+        if !RATES.contains(&cfg.refresh_ms) {
+            cfg.refresh_ms = 500;
+        }
+        cfg.position = cfg
+            .position
+            .filter(|xy| xy.iter().all(|n| n.unsigned_abs() < 1_000_000));
+        cfg
+    }
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        let mut file = fs::File::create_new(&tmp)?;
+        let result = (|| {
+            file.write_all(&serde_json::to_vec_pretty(self)?)?;
+            file.sync_all()?;
+            drop(file);
+            let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+            // Atomic replacement on the same volume. Keep the prior file on failure.
+            if unsafe {
+                MoveFileExW(
+                    wide(&tmp).as_ptr(),
+                    wide(path).as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        result
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn persistence_and_range_checks() {
+        let path = std::env::temp_dir().join(format!("ferrite-test-{}.json", std::process::id()));
+        let mut c = Config {
+            layout: Layout::Vibrant,
+            theme: Theme::Amber,
+            position: Some([-200, 30]),
+            opacity: 0,
+            scale: 150,
+            click_through: true,
+            refresh_ms: 250,
+            ..Config::default()
+        };
+        c.modules.flip(Module::Fps);
+        assert!(c.wants_fps());
+        c.save(&path).unwrap();
+        assert_eq!(Config::load(&path), c);
+        c.modules.flip(Module::Frame);
+        c.scale = 600;
+        c.refresh_ms = 1;
+        c.save(&path).unwrap();
+        let recovered = Config::load(&path);
+        assert_eq!(recovered.scale, 300);
+        assert_eq!(recovered.refresh_ms, 500);
+        assert!(!recovered.wants_fps());
+        fs::write(&path, b"{").unwrap();
+        assert_eq!(Config::load(&path), Config::default());
+        fs::remove_file(path).unwrap();
+    }
+}

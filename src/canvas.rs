@@ -141,14 +141,29 @@ impl Canvas {
             GdipGraphicsClear(self.g, 0);
         }
     }
-    pub fn show(&self, window: HWND, opacity: u8) -> bool {
+    /// Paint an independent alpha layer. Nested backgrounds never accumulate opacity.
+    pub fn background(&self, rect: [f32; 4], radius: f32, rgb: u32, opacity: u8) {
+        if opacity == 0 {
+            return;
+        }
+        let [x, y, w, h] = rect;
+        let color = (rgb & 0x00ff_ffff) | (((u32::from(opacity) * 255 + 50) / 100) << 24);
+        unsafe {
+            GdipSetCompositingMode(self.g, CompositingModeSourceCopy);
+        }
+        self.rect(x, y, w, h, radius, color);
+        unsafe {
+            GdipSetCompositingMode(self.g, CompositingModeSourceOver);
+        }
+    }
+    pub fn show(&self, window: HWND) -> bool {
         let size = SIZE {
             cx: self.width,
             cy: self.height,
         };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
-            SourceConstantAlpha: opacity,
+            SourceConstantAlpha: 255,
             AlphaFormat: AC_SRC_ALPHA as u8,
             BlendFlags: 0,
         };
@@ -227,6 +242,47 @@ impl Canvas {
         let pts: Vec<_> = points.iter().map(|&(x, y)| PointF { X: x, Y: y }).collect();
         unsafe {
             GdipDrawLines(self.g, p.0, pts.as_ptr(), pts.len() as i32);
+        }
+    }
+    pub fn bar(&self, x: f32, y: f32, width: f32, percent: f32, track: u32, accent: u32) {
+        self.rect(x, y - 2.5, width, 5., 2.5, track);
+        if percent > 0. {
+            self.rect(
+                x,
+                y - 2.5,
+                (width * percent / 100.).clamp(2., width),
+                5.,
+                2.5,
+                accent,
+            );
+        }
+    }
+    pub fn chart(&self, bounds: [f32; 4], data: &[f32], color: u32, relative: bool) {
+        let [x, y, width, h] = bounds;
+        if data.len() < 2 {
+            return;
+        }
+        let (a, b) = if relative {
+            let lo = data.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = data.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let pad = ((hi - lo) * 0.12).max(0.25);
+            (lo - pad, hi + pad)
+        } else {
+            (0., 100.)
+        };
+        let pts: Vec<_> = data
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                (
+                    x + width * i as f32 / (data.len() - 1) as f32,
+                    y + h / 2. - (v - a) / (b - a) * h,
+                )
+            })
+            .collect();
+        self.line(&pts, 1.65, color);
+        if let Some(&(x, y)) = pts.last() {
+            self.dot(x, y, 2.1, color);
         }
     }
     pub fn text(&self, x: f32, y: f32, size: f32, bold: bool, color: u32, s: &str) {

@@ -1,5 +1,5 @@
-//! Opt-in DXGI Present_Start monitor. No process handles, hooks or trace files.
-//! Only the foreground process is counted. See README for the limits of this estimate.
+//! Foreground Present telemetry. DXGI and D3D9 are tracked per swap chain.
+//! Kernel Present is a separate fallback for other paths, including Vulkan.
 use std::{
     collections::{HashMap, VecDeque},
     ptr::{null, null_mut},
@@ -17,14 +17,34 @@ use windows_sys::{
 };
 
 const DXGI: GUID = GUID::from_u128(0xca11c036_0102_4a2d_a6ad_f03cfed5d3c9);
+const D3D9: GUID = GUID::from_u128(0x783aca0a_790e_4d7f_8451_aa850511c6b9);
+const DXGK: GUID = GUID::from_u128(0x802ec45a_1e99_4b83_9920_87c98277ba9d);
+#[derive(Default, Debug, Clone, Copy, Hash, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Dxgi,
+    D3d9,
+    Kernel,
+}
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dxgi => "DXGI",
+            Self::D3d9 => "D3D9",
+            Self::Kernel => "DxgKrnl · Present",
+        }
+    }
+}
 const SECOND: i64 = 10_000_000; // ProcessTrace converts QPC timestamps to 100 ns.
 const LOG_NAME: *const u16 = w!("FerriteHUD.DXGI");
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
+    pub source: Source,
     pub fps: f32,
     pub low: Option<f32>,
     pub ms: f32,
+    pub recent_ms: [f32; 32],
 }
 
 #[derive(Default)]
@@ -53,7 +73,7 @@ impl Stream {
             self.samples.pop_front();
         }
     }
-    fn stats(&self) -> Option<Stats> {
+    fn stats(&self, source: Source) -> Option<Stats> {
         let (sum, n) = self
             .samples
             .iter()
@@ -72,7 +92,13 @@ impl Stream {
         } else {
             None
         };
+        let mut recent_ms = [0.; 32];
+        for (slot, &(_, ticks)) in recent_ms.iter_mut().rev().zip(self.samples.iter().rev()) {
+            *slot = ticks as f32 / 10000.;
+        }
         Some(Stats {
+            source,
+            recent_ms,
             fps: 1000. / ms,
             ms,
             low,
@@ -84,10 +110,11 @@ impl Stream {
 struct Frames {
     pid: u32,
     updated: Option<Instant>,
-    streams: HashMap<u64, Stream>,
+    streams: HashMap<(Source, u64), Stream>,
 }
 impl Frames {
-    fn push(&mut self, pid: u32, chain: u64, now: i64) {
+    fn push(&mut self, pid: u32, source: Source, swap: u64, now: i64) {
+        let chain = (source, swap);
         if self.pid != pid {
             self.pid = pid;
             self.streams.clear();
@@ -106,17 +133,22 @@ impl Frames {
             return None;
         }
         let last = self.streams.values().map(|s| s.last).max()?;
-        self.streams
-            .values()
-            .filter(|s| last - s.last < SECOND / 2)
-            .max_by_key(|s| {
-                s.samples
-                    .iter()
-                    .rev()
-                    .take_while(|t| last - t.0 < SECOND)
-                    .count()
-            })?
-            .stats()
+        // Do not add a kernel event to a DXGI frame or combine swap chains.
+        let ((src, _), stream) = self
+            .streams
+            .iter()
+            .filter(|(_, s)| last - s.last < SECOND / 2 && s.samples.len() >= 2)
+            .max_by_key(|((src, _), s)| {
+                (
+                    *src != Source::Kernel,
+                    s.samples
+                        .iter()
+                        .rev()
+                        .take_while(|t| last - t.0 < SECOND)
+                        .count(),
+                )
+            })?;
+        stream.stats(*src)
     }
 }
 
@@ -128,36 +160,95 @@ fn foreground() -> u32 {
     pid
 }
 
+fn same(a: &GUID, b: &GUID) -> bool {
+    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
+}
+fn decode(provider: &GUID, id: u16, payload: &[u8]) -> Option<(Source, u64)> {
+    if same(provider, &DXGK) && id == 184 {
+        return Some((Source::Kernel, 0));
+    }
+    let source = if same(provider, &DXGI) && matches!(id, 42 | 55) {
+        Source::Dxgi
+    } else if same(provider, &D3D9) && id == 1 {
+        Source::D3d9
+    } else {
+        return None;
+    };
+    let chain = u64::from_le_bytes(payload.get(..8)?.try_into().ok()?);
+    let flags = u32::from_le_bytes(payload.get(8..12)?.try_into().ok()?);
+    if source == Source::Dxgi && flags & 1 != 0 {
+        return None;
+    }
+    Some((source, chain))
+}
 unsafe extern "system" fn on_event(ptr: *mut EVENT_RECORD) {
     if ptr.is_null() {
         return;
     }
-    // SAFETY: ProcessTrace owns the record and payload for this callback.
+    // SAFETY: ProcessTrace owns this record only for the lifetime of this callback.
     let rec = unsafe { &*ptr };
     let h = &rec.EventHeader;
-    if h.ProviderId.data1 != DXGI.data1
-        || h.ProviderId.data2 != DXGI.data2
-        || h.ProviderId.data3 != DXGI.data3
-        || h.ProviderId.data4 != DXGI.data4
-        || h.EventDescriptor.Id != 42
-        || h.ProcessId == std::process::id()
-        || h.ProcessId != foreground()
-        || rec.UserContext.is_null()
-        || rec.UserData.is_null()
-        || rec.UserDataLength < 12
-    {
+    if h.ProcessId == 0 || h.ProcessId == std::process::id() || rec.UserContext.is_null() {
         return;
     }
-    let data = rec.UserData.cast::<u8>();
-    let chain = unsafe { data.cast::<u64>().read_unaligned() };
-    let flags = unsafe { data.add(8).cast::<u32>().read_unaligned() };
-    if flags & 1 != 0 {
+    let payload = if rec.UserData.is_null() {
+        &[][..]
+    } else {
+        unsafe {
+            std::slice::from_raw_parts(rec.UserData.cast::<u8>(), usize::from(rec.UserDataLength))
+        }
+    };
+    let Some((source, chain)) = decode(&h.ProviderId, h.EventDescriptor.Id, payload) else {
         return;
-    } // DXGI_PRESENT_TEST
-    // The consumer thread retains an Arc until ProcessTrace returns.
+    };
+    if h.ProcessId != foreground() {
+        return;
+    }
+    // The consumer retains its Arc until ProcessTrace returns.
     let lock = unsafe { &*rec.UserContext.cast::<Mutex<Frames>>() };
     if let Ok(mut frames) = lock.lock() {
-        frames.push(h.ProcessId, chain, h.TimeStamp);
+        frames.push(h.ProcessId, source, chain, h.TimeStamp);
+    }
+}
+
+#[repr(C)]
+struct EventIds {
+    include: u8,
+    reserved: u8,
+    count: u16,
+    ids: [u16; 2],
+}
+fn enable(session: CONTROLTRACE_HANDLE, id: &GUID, keywords: u64, ids: &[u16]) -> u32 {
+    let mut list = EventIds {
+        include: 1,
+        reserved: 0,
+        count: ids.len() as u16,
+        ids: [0; 2],
+    };
+    list.ids[..ids.len()].copy_from_slice(ids);
+    let mut filter = EVENT_FILTER_DESCRIPTOR {
+        Ptr: std::ptr::addr_of!(list) as u64,
+        Size: 4 + 2 * ids.len() as u32,
+        Type: EVENT_FILTER_TYPE_EVENT_ID,
+    };
+    let params = ENABLE_TRACE_PARAMETERS {
+        Version: ENABLE_TRACE_PARAMETERS_VERSION_2,
+        EnableFilterDesc: &mut filter,
+        FilterDescCount: 1,
+        ..Default::default()
+    };
+    // Synchronous enable keeps all filter descriptors alive through the API call.
+    unsafe {
+        EnableTraceEx2(
+            session,
+            id,
+            EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+            TRACE_LEVEL_VERBOSE as u8,
+            keywords,
+            0,
+            1000,
+            &params,
+        )
     }
 }
 
@@ -187,6 +278,7 @@ impl Properties {
 }
 
 pub struct Capture {
+    pub providers: [bool; 3],
     session: CONTROLTRACE_HANDLE,
     frames: Arc<Mutex<Frames>>,
     consumer: Option<(PROCESSTRACE_HANDLE, thread::JoinHandle<()>)>,
@@ -203,24 +295,19 @@ impl Capture {
         }
         let frames = Arc::new(Mutex::new(Frames::default()));
         let mut capture = Self {
+            providers: [false; 3],
             session,
             frames: frames.clone(),
             consumer: None,
         };
-        let rc = unsafe {
-            EnableTraceEx2(
-                session,
-                &DXGI,
-                EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-                TRACE_LEVEL_VERBOSE as u8,
-                2,
-                0,
-                1000,
-                null(),
-            )
-        };
-        if rc != 0 {
-            return Err(rc);
+        let codes = [
+            enable(session, &DXGI, 2, &[42, 55]),
+            enable(session, &D3D9, 2, &[1]),
+            enable(session, &DXGK, 0x0800_0001, &[184]),
+        ];
+        capture.providers = codes.map(|rc| rc == 0);
+        if !capture.providers.iter().any(|&v| v) {
+            return Err(if codes.contains(&5) { 5 } else { codes[0] });
         }
         let mut name: Vec<u16> = "FerriteHUD.DXGI".encode_utf16().chain([0]).collect();
         let mut log = EVENT_TRACE_LOGFILEW {
@@ -251,6 +338,9 @@ impl Capture {
             }
         }
         Ok(capture)
+    }
+    pub fn stopped(&self) -> bool {
+        self.consumer.as_ref().is_some_and(|(_, h)| h.is_finished())
     }
     pub fn sample(&self) -> Option<Stats> {
         let pid = foreground();
@@ -286,30 +376,56 @@ impl Drop for Capture {
 mod tests {
     use super::*;
     #[test]
+    fn event_ids_flags_and_kernel_fallback() {
+        let mut b = [0u8; 12];
+        b[0] = 42;
+        assert_eq!(decode(&DXGI, 42, &b), Some((Source::Dxgi, 42)));
+        assert_eq!(decode(&DXGI, 55, &b), Some((Source::Dxgi, 42)));
+        b[8] = 1;
+        assert_eq!(decode(&DXGI, 42, &b), None);
+        assert_eq!(decode(&D3D9, 1, &b), Some((Source::D3d9, 42)));
+        assert_eq!(decode(&DXGK, 184, &[]), Some((Source::Kernel, 0)));
+        assert_eq!(decode(&DXGI, 42, &b[..8]), None);
+        let mut f = Frames::default();
+        for n in 1..=50 {
+            f.push(1, Source::Kernel, 0, n * 100000);
+        }
+        assert_eq!(f.best().unwrap().source, Source::Kernel);
+        for n in 51..=100 {
+            f.push(1, Source::Dxgi, 42, n * 100000);
+            f.push(1, Source::Kernel, 0, n * 100000 + 10);
+        }
+        let m = f.best().unwrap();
+        assert_eq!(m.source, Source::Dxgi);
+        assert_eq!(m.fps, 100.);
+    }
+    #[test]
     fn rate_low_and_long_pause() {
         let mut s = Stream::default();
         for n in 1..=100 {
             s.push(n * 100000);
         }
-        assert!(s.stats().unwrap().low.is_none());
+        assert!(s.stats(Source::Dxgi).unwrap().low.is_none());
         s.push(10400000);
-        let result = s.stats().unwrap();
+        let result = s.stats(Source::Dxgi).unwrap();
         assert_eq!(result.low, Some(25.));
+        assert_eq!(result.recent_ms[31], 40.);
+        assert_eq!(result.recent_ms[30], 10.);
         assert!(result.fps < 100. && result.fps > 90.);
         s.push(40000000);
-        assert!(s.stats().is_none());
+        assert!(s.stats(Source::Dxgi).is_none());
     }
     #[test]
     fn isolates_foreground_and_swap_chains() {
         let mut f = Frames::default();
         for i in 1..=120 {
-            f.push(1, 10, i * 100000);
+            f.push(1, Source::Dxgi, 10, i * 100000);
             if i % 2 == 0 {
-                f.push(1, 20, i * 100000);
+                f.push(1, Source::Dxgi, 20, i * 100000);
             }
         }
         assert_eq!(f.best().unwrap().fps, 100.);
-        f.push(2, 10, 12100000);
+        f.push(2, Source::Dxgi, 10, 12100000);
         assert!(f.best().is_none());
     }
 }

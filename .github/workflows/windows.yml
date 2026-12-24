@@ -5,16 +5,22 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+      RUSTFLAGS: "-D warnings -C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
       - name: Prepare Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-pc-windows-msvc
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked --release
-      - name: Render demo
+      - name: Check window and rendering
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath .\target\release\ferrite-hud.exe -ArgumentList '--demo','--snapshot','preview.png' -WindowStyle Hidden -Wait -PassThru
+          $exe = ".\target\$env:CARGO_BUILD_TARGET\release\ferrite-hud.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Window smoke test failed" }
+          $p = Start-Process -FilePath $exe -ArgumentList '--demo','--layout','Vibrant','--snapshot','preview.png' -WindowStyle Hidden -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path preview.png)) { throw "PNG export failed" }

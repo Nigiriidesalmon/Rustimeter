@@ -1,7 +1,7 @@
 use crate::{
     fps::Stats,
     nvidia::Nvml,
-    sensors::{self, Sensors},
+    sensors::{self, Provider, Sensors},
 };
 use windows_sys::Win32::{
     Foundation::FILETIME,
@@ -30,6 +30,8 @@ pub struct Gpu {
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Sample {
     pub cpu: Option<f32>,
+    pub mhz: Option<f32>,
+    pub provider: Provider,
     pub sensors: Sensors,
     pub gpu: Gpu,
     pub ram: Option<(u64, u64)>,
@@ -40,6 +42,8 @@ impl Sample {
     pub fn demo() -> Self {
         Self {
             cpu: Some(34.),
+            mhz: Some(4380.),
+            provider: Provider::Demo,
             sensors: Sensors {
                 temp: Some(48.),
                 power: Some(58.),
@@ -52,9 +56,11 @@ impl Sample {
             },
             ram: Some((166 * GIB / 10, 32 * GIB)),
             frames: Some(Stats {
+                source: Default::default(),
                 fps: 164.,
                 low: Some(128.),
                 ms: 6.1,
+                recent_ms: [6.1; 32],
             }),
         }
     }
@@ -95,24 +101,36 @@ fn ram() -> Option<(u64, u64)> {
 
 pub struct Monitor {
     nv: Option<Nvml>,
+    external: sensors::Chain,
+    pdh: Option<sensors::pdh::Counters>,
     previous: Option<(u64, u64)>,
 }
 impl Monitor {
-    pub fn new() -> Self {
+    pub fn new(port: Option<u16>) -> Self {
         Self {
             previous: cpu_times(),
             nv: Nvml::open(),
+            external: sensors::Chain::new(port),
+            pdh: sensors::pdh::Counters::new(),
         }
     }
-    pub fn sample(&mut self, port: Option<u16>) -> Sample {
+    pub fn sample(&mut self) -> Sample {
+        let (sensors, provider) = self.external.read();
+        let (mhz, pdh_load) = self
+            .pdh
+            .as_mut()
+            .map(sensors::pdh::Counters::read)
+            .unwrap_or_default();
         let now = cpu_times();
         let cpu = self.previous.zip(now).and_then(|(a, b)| cpu_percent(a, b));
         self.previous = now;
         Sample {
-            cpu,
+            cpu: pdh_load.or(cpu),
+            mhz,
+            provider,
             ram: ram(),
             gpu: self.nv.as_ref().map(Nvml::sample).unwrap_or_default(),
-            sensors: port.and_then(sensors::fetch).unwrap_or_default(),
+            sensors,
             frames: None,
         }
     }
