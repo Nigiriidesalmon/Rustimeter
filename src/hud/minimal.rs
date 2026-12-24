@@ -19,7 +19,14 @@ impl Hud {
             x += 60.;
         }
         if self.rows().next().is_none() {
-            c.text(x, 17., 12., true, p.accent, "Abrir ajustes");
+            c.text(
+                x,
+                17.,
+                12.,
+                true,
+                p.accent,
+                self.config.language.text("Abrir ajustes", "Open settings"),
+            );
         }
         for m in self.rows() {
             c.text(

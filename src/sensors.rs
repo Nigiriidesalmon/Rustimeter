@@ -31,12 +31,15 @@ pub enum Provider {
     Demo,
 }
 impl Provider {
-    pub fn name(self) -> &'static str {
+    pub fn name(self, lang: crate::config::Language) -> &'static str {
         match self {
             Self::HwInfo => "HWiNFO · Shared Memory",
             Self::Libre => "LibreHardwareMonitor · WMI",
             Self::Open => "OpenHardwareMonitor · WMI",
-            Self::Http => "LibreHardwareMonitor · HTTP local",
+            Self::Http => lang.text(
+                "LibreHardwareMonitor · HTTP local",
+                "LibreHardwareMonitor · local HTTP",
+            ),
             Self::Windows => "Windows",
             Self::Demo => "Demo",
         }

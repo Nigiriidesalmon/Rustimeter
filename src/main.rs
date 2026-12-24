@@ -12,9 +12,10 @@ mod nvidia;
 mod palette;
 mod sensors;
 mod settings;
+mod shortcut;
 mod window;
 
-use config::{Config, Layout, Theme};
+use config::{Config, Language, Layout, Theme};
 use hud::Hud;
 use metrics::{Monitor, gib};
 use std::{path::PathBuf, thread, time::Duration};
@@ -43,38 +44,112 @@ impl Options {
         }
         let mut args = std::env::args_os().skip(1);
         while let Some(arg) = args.next() {
-            match arg.to_str(){
-                Some("--demo"|"--smoke-test")=>{},
-                Some("--settings")=>opts.settings=true,
-                Some("--compact")=>opts.cfg.compact=true,
-                Some("--fps")=>{
-                    opts.cfg.capture=true;
-                    if !opts.cfg.wants_fps(){opts.cfg.modules.fps=true;}
+            let lang = opts.cfg.language;
+            match arg.to_str() {
+                Some("--lang") => {
+                    opts.cfg.language = match args
+                        .next()
+                        .and_then(|v| v.to_str().map(str::to_ascii_lowercase))
+                        .as_deref()
+                    {
+                        Some("es") => Language::Es,
+                        Some("en") => Language::En,
+                        _ => {
+                            return Err(lang
+                                .text("Usa --lang es o --lang en.", "Use --lang es or --lang en.")
+                                .into());
+                        }
+                    };
                 }
-                Some("--no-fps")=>opts.cfg.capture=false,
-                Some("--lhm")=>opts.port=Some(args.next().and_then(|v|v.to_str()?.parse().ok()).filter(|p|*p>0).ok_or("Indica el puerto local, por ejemplo --lhm 8085.")?),
-                Some("--scale")=>{
-                    let factor:f32=args.next().and_then(|v|v.to_str()?.parse().ok()).filter(|s|(0.75..=3.).contains(s)).ok_or("Usa una escala entre 0.75 y 3.")?;
-                    opts.cfg.scale=(factor*100.).round() as u16;
+                Some("--demo" | "--smoke-test") => {}
+                Some("--settings") => opts.settings = true,
+                Some("--compact") => opts.cfg.compact = true,
+                Some("--fps") => {
+                    opts.cfg.capture = true;
+                    if !opts.cfg.wants_fps() {
+                        opts.cfg.modules.fps = true;
+                    }
                 }
-                Some("--opacity")=>opts.cfg.opacity=args.next().and_then(|v|v.to_str()?.parse().ok()).filter(|&v|v<=100).ok_or("Usa una opacidad de 0 a 100.")?,
-                Some("--layout")=>{
-                    let name=args.next().ok_or("Falta el estilo.")?;
-                    opts.cfg.layout=Layout::ALL.into_iter().find(|l|name.eq_ignore_ascii_case(l.label())).ok_or("Estilo desconocido.")?;
+                Some("--no-fps") => opts.cfg.capture = false,
+                Some("--lhm") => {
+                    opts.port = Some(
+                        args.next()
+                            .and_then(|v| v.to_str()?.parse().ok())
+                            .filter(|p| *p > 0)
+                            .ok_or(lang.text(
+                                "Indica el puerto local, por ejemplo --lhm 8085.",
+                                "Specify a local port, e.g. --lhm 8085.",
+                            ))?,
+                    )
                 }
-                Some("--theme")=>{
-                    let name=args.next().ok_or("Falta la paleta.")?;
-                    opts.cfg.theme=Theme::ALL.into_iter().find(|t|name.eq_ignore_ascii_case(t.label())).ok_or("Paleta desconocida.")?;
+                Some("--scale") => {
+                    let factor: f32 = args
+                        .next()
+                        .and_then(|v| v.to_str()?.parse().ok())
+                        .filter(|s| (0.75..=3.).contains(s))
+                        .ok_or(lang.text(
+                            "Usa una escala entre 0.75 y 3.",
+                            "Use a scale between 0.75 and 3.",
+                        ))?;
+                    opts.cfg.scale = (factor * 100.).round() as u16;
                 }
-                Some("--snapshot")=>opts.snapshot=Some(args.next().ok_or("Indica una ruta PNG.")?.into()),
-                Some("--report")=>opts.report=Some(args.next().ok_or("Indica una ruta de texto.")?.into()),
-                _=>return Err("Opciones de Rustimeter\n\n--compact   --scale 1.25   --opacity 80   --demo\n--fps   --no-fps   --lhm 8085   --settings\n--layout Cards   --theme Mint\n--snapshot captura.png   --report informe.txt".into()),
+                Some("--opacity") => {
+                    opts.cfg.opacity = args
+                        .next()
+                        .and_then(|v| v.to_str()?.parse().ok())
+                        .filter(|&v| v <= 100)
+                        .ok_or(lang.text(
+                            "Usa una opacidad de 0 a 100.",
+                            "Use an opacity between 0 and 100.",
+                        ))?
+                }
+                Some("--layout") => {
+                    let name = args
+                        .next()
+                        .ok_or(lang.text("Falta el estilo.", "Specify a layout."))?;
+                    opts.cfg.layout = Layout::ALL
+                        .into_iter()
+                        .find(|l| name.eq_ignore_ascii_case(l.label()))
+                        .ok_or(lang.text("Estilo desconocido.", "Unknown layout."))?;
+                }
+                Some("--theme") => {
+                    let name = args
+                        .next()
+                        .ok_or(lang.text("Falta la paleta.", "Specify a theme."))?;
+                    opts.cfg.theme = Theme::ALL
+                        .into_iter()
+                        .find(|t| name.eq_ignore_ascii_case(t.label()))
+                        .ok_or(lang.text("Paleta desconocida.", "Unknown theme."))?;
+                }
+                Some("--snapshot") => {
+                    opts.snapshot = Some(
+                        args.next()
+                            .ok_or(lang.text("Indica una ruta PNG.", "Specify a PNG file path."))?
+                            .into(),
+                    )
+                }
+                Some("--report") => {
+                    opts.report = Some(
+                        args.next()
+                            .ok_or(
+                                lang.text("Indica una ruta de texto.", "Specify a text file path."),
+                            )?
+                            .into(),
+                    )
+                }
+                _ => {
+                    return Err(format!(
+                        "{}\n\n--lang es|en   --settings   --demo   --compact\n--scale 1.25   --opacity 80   --fps   --no-fps\n--layout Cards   --theme Mint   --lhm 8085\n--snapshot hud.png   --report report.txt",
+                        lang.text("Opciones de Rustimeter", "Rustimeter options")
+                    ));
+                }
             }
         }
         Ok(opts)
     }
 }
 fn diagnosis(h: &Hud) -> String {
+    let lang = h.config.language;
     let s = h.sample;
     let value =
         |v: Option<f32>, unit: &str| v.map_or_else(|| "—".into(), |v| format!("{v:.1} {unit}"));
@@ -85,9 +160,9 @@ fn diagnosis(h: &Hud) -> String {
         )
     };
     let mode = if h.demo {
-        "DEMO · valores simulados"
+        lang.text("DEMO · valores simulados", "DEMO · simulated readings")
     } else {
-        "Lectura local"
+        lang.text("Lectura local", "Local readings")
     };
     let frames = match (h.fps_error, s.frames) {
         (_, Some(f)) => format!(
@@ -97,7 +172,11 @@ fn diagnosis(h: &Hud) -> String {
             value(f.low, "FPS"),
             f.source.label()
         ),
-        (Some(code), _) => format!("Error ETW {code} · {}", h.fps_status()),
+        (Some(code), _) => format!(
+            "{} {code} · {}",
+            lang.text("Error ETW", "ETW error"),
+            h.fps_status()
+        ),
         _ => h.fps_status(),
     };
     let sources = ["DXGI", "D3D9", "DxgKrnl"]
@@ -107,7 +186,7 @@ fn diagnosis(h: &Hud) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "Rustimeter {} · {}\n{} · {} · {} ms\n\nCPU     {}   ·   {}   ·   {}   ·   {}\nGPU     {}   ·   {}   ·   {}\nVRAM   {}\nRAM     {}\n\nSensores CPU · {}\n{}\nProveedores ETW · {}",
+        "Rustimeter {} · {}\n{} · {} · {} ms\n\nCPU     {}   ·   {}   ·   {}   ·   {}\nGPU     {}   ·   {}   ·   {}\nVRAM   {}\nRAM     {}\n\n{} · {}\n{}\n{} · {}",
         env!("CARGO_PKG_VERSION"),
         mode,
         h.config.layout.label(),
@@ -122,8 +201,10 @@ fn diagnosis(h: &Hud) -> String {
         value(s.gpu.power, "W"),
         memory(s.gpu.memory),
         memory(s.ram),
-        s.provider.name(),
+        lang.text("Sensores CPU", "CPU sensors"),
+        s.provider.name(lang),
         frames,
+        lang.text("Proveedores ETW", "ETW providers"),
         if sources.is_empty() { "—" } else { &sources }
     )
 }
@@ -145,7 +226,7 @@ fn start_capture(h: &mut Hud) -> Option<fps::Capture> {
 }
 fn run() -> Result<(), String> {
     let opts = Options::parse()?;
-    let _runtime = canvas::Runtime::start()?;
+    let _runtime = canvas::Runtime::start(opts.cfg.language)?;
     if opts.report.is_none() && opts.snapshot.is_none() {
         return window::run(&opts);
     }
@@ -169,13 +250,13 @@ fn run() -> Result<(), String> {
         } else {
             hud.size()
         };
-        let surface = canvas::Canvas::new(w, h, opts.cfg.zoom())?;
+        let surface = canvas::Canvas::new(w, h, opts.cfg.zoom(), opts.cfg.language)?;
         if opts.settings {
-            settings::paint(&surface, &hud, None, None);
+            settings::paint(&surface, &hud, None, None, false);
         } else {
             hud.paint(&surface);
         }
-        surface.save(&path)?;
+        surface.save(&path, opts.cfg.language)?;
     }
     Ok(())
 }

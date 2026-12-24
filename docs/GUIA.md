@@ -2,9 +2,7 @@
 
 [Volver al proyecto](../README.md) · [Descargas](https://github.com/Nigiriidesalmon/Rustimeter/releases/latest) · [Cómo contribuir](../CONTRIBUTING.md)
 
-## Actualizar desde Ferrite HUD
-
-Cierra la versión anterior y abre `rustimeter.exe`. Si todavía no hay un perfil de Rustimeter, la aplicación lee `%APPDATA%\FerriteHUD\config.json`. Guarda los cambios en `%APPDATA%\Rustimeter\config.json` y conserva el archivo original. Si quieres empezar de cero, cierra el HUD y cambia temporalmente el nombre de ambos archivos de configuración si existen.
+[English guide](GUIDE.md)
 
 ## Primer uso
 
@@ -13,8 +11,19 @@ Extrae el paquete portátil y abre `rustimeter.exe`. No necesitas instalar Rust.
 - Arrastra la cabecera o las etiquetas para mover el HUD libremente. En juegos, prueba primero la ventana sin bordes. El modo exclusivo puede ocultarlo.
 - El botón **…** o un clic derecho abre **Ajustes**. El panel tiene su propia escala. Puedes moverlo desde el título y cerrarlo con **Listo**, **Esc** o la X.
 - Las flechas de la cabecera ocultan los controles. El clic derecho sigue disponible. Si ocultas todos los módulos, el HUD conserva un acceso a los ajustes.
-- **Dejar pasar clics** permite interactuar con la aplicación que queda debajo. Pulsa **Ctrl + Alt + F8** para recuperar el control. Si la combinación está ocupada, el bloqueo no se activa.
+- **Dejar pasar clics** permite interactuar con la aplicación que queda debajo del HUD. El panel de Ajustes sigue respondiendo al ratón.
 - **Diagnóstico** muestra las lecturas, la fuente de sensores y los proveedores de eventos disponibles. **Cerrar HUD** finaliza la aplicación.
+
+## Idioma y atajo de clics
+
+En la parte superior de **Ajustes** puedes elegir **Español** o **English**. También puedes iniciar el visor con `rustimeter.exe --lang en --settings` o `--lang es`.
+
+**Ctrl + Alt + F8** activa y desactiva el paso de clics incluso cuando estás en otra aplicación. Para personalizarlo, pulsa el botón con el lápiz en **Atajo de clics** y presiona tu combinación. Pulsa **Esc** para cancelar o usa **Restablecer** para recuperar el valor inicial.
+
+- Usa una tecla de función de F1 a F24 salvo F12. Para letras, números y teclas como Insert o Inicio, añade al menos un modificador entre Ctrl, Alt y Mayús. Prueba, por ejemplo, **Ctrl + Mayús + G**.
+- Evita las combinaciones que uses para jugar. Windows reserva el atajo global mientras Rustimeter está abierto. Si rechaza la combinación nueva, el atajo anterior sigue activo. Si el atajo guardado no se puede registrar al abrir, el HUD conserva el control del ratón.
+- Si olvidas tu atajo, consulta el campo `shortcut` en `%APPDATA%\Rustimeter\config.json`. También puedes cerrar el visor y ejecutarlo con `--settings`.
+- En modo DEMO, el selector permite probar la edición sin registrar el atajo del sistema ni guardar preferencias.
 
 ## Apariencia
 
@@ -36,7 +45,7 @@ El deslizador de opacidad ajusta el fondo de 0 a 100 % y mantiene legibles los d
 
 <img src="settings.png" alt="Ajustes en modo de demostración" width="494">
 
-Se guardan el aspecto, los módulos, el intervalo, la captura, la posición de la ventana y el paso de clics en `%APPDATA%\Rustimeter\config.json`. Si APPDATA no está definido, se intenta guardar junto al ejecutable. Las escrituras sustituyen el archivo mediante un temporal. El modo demo, las pruebas automáticas y las exportaciones no escriben preferencias. Para cambiar un ajuste con el teclado, usa **Tab**, **Mayús + Tab**, **Espacio** o las flechas en un deslizador.
+Se guardan el idioma, el atajo, el aspecto, los módulos, el intervalo, la captura, la posición de la ventana y el paso de clics en `%APPDATA%\Rustimeter\config.json`. Si APPDATA no está definido, se intenta guardar junto al ejecutable. Las escrituras sustituyen el archivo mediante un temporal. El modo demo, las pruebas automáticas y las exportaciones no escriben preferencias. Para cambiar un ajuste con el teclado, usa **Tab**, **Mayús + Tab**, **Espacio** o las flechas en un deslizador.
 
 ## Sensores
 
@@ -66,6 +75,7 @@ La captura ETW se inicia si está habilitada y hay algún módulo de fotogramas 
 
 ```powershell
 .\rustimeter.exe --settings
+.\rustimeter.exe --lang en --settings
 .\rustimeter.exe --layout Minimal --theme Cyan --opacity 65 --scale 1.25
 .\rustimeter.exe --compact --no-fps
 .\rustimeter.exe --fps --report informe.txt --snapshot captura.png
@@ -82,7 +92,7 @@ La captura ETW se inicia si está habilitada y hay algún módulo de fotogramas 
 | Los FPS desaparecen al cambiar de ventana | Devuelve el foco al juego. Si sigue vacío, mira el estado de la captura en **Ajustes** y los proveedores disponibles en **Diagnóstico**. |
 | Aparecen FPS pero falta el 1% low | Espera a que se acumulen 100 intervalos de presentación del mismo proceso. |
 | Solo aparecen el uso y la frecuencia de la CPU | Comprueba los proveedores de [sensores](#sensores) y si alguno muestra datos de temperatura o potencia del paquete. |
-| No puedes pulsar el HUD | Pulsa **Ctrl + Alt + F8** para desactivar el paso de clics. |
+| No puedes pulsar el HUD | Pulsa tu atajo de clics (de forma predeterminada, **Ctrl + Alt + F8**). |
 
 Si el problema persiste, [abre una incidencia](https://github.com/Nigiriidesalmon/Rustimeter/issues/new) con la versión de Windows, la versión de Rustimeter y los pasos para reproducirlo. Revisa los informes y recorta cualquier dato personal de las capturas antes de compartirlas.
 

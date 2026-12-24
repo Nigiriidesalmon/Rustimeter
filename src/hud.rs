@@ -98,32 +98,89 @@ impl Hud {
     }
     pub fn fps_status(&self) -> String {
         if self.demo {
-            return "Datos de demostración".into();
+            return self
+                .config
+                .language
+                .text("Datos de demostración", "Demo data")
+                .into();
         }
         if !self.config.capture {
-            return "Captura desactivada".into();
+            return self
+                .config
+                .language
+                .text("Captura desactivada", "Capture disabled")
+                .into();
         }
         if !self.config.wants_fps() {
-            return "FPS y frametime ocultos".into();
+            return self
+                .config
+                .language
+                .text("FPS y frametime ocultos", "FPS and frame time hidden")
+                .into();
         }
         if let Some(e) = self.fps_error {
             return match e {
-                5 => "Se necesitan permisos de registro".into(),
-                183 => "Ya hay una sesión de Rustimeter activa".into(),
-                _ => format!("Error ETW {e} · Pulsa para reintentar"),
+                5 => self
+                    .config
+                    .language
+                    .text(
+                        "Se necesitan permisos de registro",
+                        "Tracing permissions required",
+                    )
+                    .into(),
+                183 => self
+                    .config
+                    .language
+                    .text(
+                        "Ya hay una sesión de Rustimeter activa",
+                        "A Rustimeter session is already running",
+                    )
+                    .into(),
+                _ => format!(
+                    "ETW {e} · {}",
+                    self.config
+                        .language
+                        .text("Pulsa para reintentar", "Click to retry")
+                ),
             };
         }
         self.sample
             .frames
-            .map(|f| format!("En directo · {}", f.source.label()))
-            .unwrap_or_else(|| "Esperando una presentación del juego".into())
+            .map(|f| {
+                format!(
+                    "{} · {}",
+                    self.config.language.text("En directo", "Live"),
+                    f.source.label()
+                )
+            })
+            .unwrap_or_else(|| {
+                self.config
+                    .language
+                    .text(
+                        "Esperando una presentación del juego",
+                        "Waiting for the game to present a frame",
+                    )
+                    .into()
+            })
     }
     fn fps_hint(&self) -> &'static str {
         match self.fps_error {
-            Some(5) => "Activar con permisos · Ajustes",
-            Some(_) => "Revisar captura · Ajustes",
-            None if !self.config.capture => "Activar captura · Ajustes",
-            _ => "Esperando juego…",
+            Some(5) => self.config.language.text(
+                "Activar con permisos · Ajustes",
+                "Enable as admin · Settings",
+            ),
+            Some(_) => self
+                .config
+                .language
+                .text("Revisar captura · Ajustes", "Check capture · Settings"),
+            None if !self.config.capture => self
+                .config
+                .language
+                .text("Activar captura · Ajustes", "Enable capture · Settings"),
+            _ => self
+                .config
+                .language
+                .text("Esperando juego…", "Waiting for game…"),
         }
     }
     fn clock(&self) -> String {
@@ -219,7 +276,10 @@ impl Hud {
                 14.,
                 true,
                 p.accent,
-                "Selecciona módulos en Ajustes",
+                self.config.language.text(
+                    "Selecciona módulos en Ajustes",
+                    "Select modules in Settings",
+                ),
             );
         }
         for (i, m) in self.rows().enumerate() {

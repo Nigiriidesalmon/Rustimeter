@@ -1,4 +1,5 @@
 //! Settings shared by the HUD, the settings panel and the sampler.
+use crate::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -124,6 +125,23 @@ impl Modules {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    En,
+    #[default]
+    #[serde(other)]
+    Es,
+}
+impl Language {
+    pub fn text(self, es: &'static str, en: &'static str) -> &'static str {
+        match self {
+            Self::Es => es,
+            Self::En => en,
+        }
+    }
+}
+
 pub const RATES: [u32; 3] = [250, 500, 1000];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -136,6 +154,8 @@ pub struct Config {
     pub modules: Modules,
     pub compact: bool,
     pub click_through: bool,
+    pub shortcut: Shortcut,
+    pub language: Language,
     pub position: Option<[i32; 2]>,
     pub capture: bool,
 }
@@ -150,6 +170,8 @@ impl Default for Config {
             modules: Modules::default(),
             compact: false,
             click_through: false,
+            shortcut: Shortcut::default(),
+            language: Language::default(),
             position: None,
             capture: true,
         }
@@ -264,6 +286,19 @@ mod tests {
     }
 
     #[test]
+    fn old_or_invalid_shortcut_does_not_discard_other_preferences() {
+        for json in [
+            r#"{"opacity":77}"#,
+            r#"{"opacity":77,"shortcut":"F12"}"#,
+            r#"{"opacity":77,"shortcut":false,"language":"xx"}"#,
+        ] {
+            let config: Config = serde_json::from_str(json).unwrap();
+            assert_eq!(config.opacity, 77);
+            assert_eq!(config.shortcut, Shortcut::default());
+            assert_eq!(config.language, Language::Es);
+        }
+    }
+    #[test]
     fn persistence_and_range_checks() {
         let path =
             std::env::temp_dir().join(format!("rustimeter-test-{}.json", std::process::id()));
@@ -274,6 +309,8 @@ mod tests {
             opacity: 0,
             scale: 150,
             click_through: true,
+            language: Language::En,
+            shortcut: serde_json::from_str(r#""Ctrl + Shift + G""#).unwrap(),
             refresh_ms: 250,
             ..Config::default()
         };

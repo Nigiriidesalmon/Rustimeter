@@ -1,4 +1,5 @@
 //! One premultiplied BGRA DIB shared by GDI+ and UpdateLayeredWindow.
+use crate::config::Language;
 use std::{
     os::windows::ffi::OsStrExt,
     path::Path,
@@ -15,7 +16,7 @@ use windows_sys::{
 
 pub struct Runtime(usize);
 impl Runtime {
-    pub fn start() -> Result<Self, String> {
+    pub fn start(lang: Language) -> Result<Self, String> {
         let mut token = 0;
         let input = GdiplusStartupInput {
             GdiplusVersion: 1,
@@ -23,7 +24,9 @@ impl Runtime {
             ..Default::default()
         };
         if unsafe { GdiplusStartup(&mut token, &input, null_mut()) } != 0 {
-            return Err("No se pudo iniciar GDI+.".into());
+            return Err(lang
+                .text("No se pudo iniciar GDI+.", "Could not start GDI+.")
+                .into());
         }
         Result::Ok(Self(token))
     }
@@ -82,7 +85,7 @@ fn fill(color: u32) -> Fill {
 }
 
 impl Canvas {
-    pub fn new(width: f32, height: f32, scale: f32) -> Result<Self, String> {
+    pub fn new(width: f32, height: f32, scale: f32, lang: Language) -> Result<Self, String> {
         let mut c = Self {
             width: (width * scale).round() as i32,
             height: (height * scale).round() as i32,
@@ -106,7 +109,9 @@ impl Canvas {
             c.dc = CreateCompatibleDC(null_mut());
             c.dib = CreateDIBSection(c.dc, &info, DIB_RGB_COLORS, &mut pixels, null_mut(), 0);
             if c.dc.is_null() || c.dib.is_null() || pixels.is_null() {
-                return Err("Error de memoria gráfica.".into());
+                return Err(lang
+                    .text("Error de memoria gráfica.", "Graphics memory error.")
+                    .into());
             }
             c.previous = SelectObject(c.dc, c.dib);
             const PARGB32: i32 = 0xE200B;
@@ -126,7 +131,12 @@ impl Canvas {
                     &mut c.format,
                 ) != 0
             {
-                return Err("No se pudo preparar el lienzo o la fuente Segoe UI.".into());
+                return Err(lang
+                    .text(
+                        "No se pudo preparar el lienzo o la fuente Segoe UI.",
+                        "Could not initialize the drawing surface or Segoe UI font.",
+                    )
+                    .into());
             }
             GdipSetStringFormatLineAlign(c.format, StringAlignmentCenter);
             GdipSetSmoothingMode(c.g, SmoothingModeAntiAlias);
@@ -183,7 +193,7 @@ impl Canvas {
         }
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), String> {
+    pub fn save(&self, path: &Path, lang: Language) -> Result<(), String> {
         let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         let png = GUID::from_u128(0x557cf406_1a04_11d3_9a73_0000f81ef32e);
         let rc = unsafe {
@@ -191,7 +201,10 @@ impl Canvas {
             GdipSaveImageToFile(self.image.cast(), file.as_ptr(), &png, null())
         };
         if rc != 0 {
-            return Err(format!("Error de PNG ({rc})."));
+            return Err(format!(
+                "{} ({rc}).",
+                lang.text("Error de PNG", "PNG error")
+            ));
         }
         Result::Ok(())
     }

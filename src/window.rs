@@ -3,11 +3,12 @@
 use crate::{
     Options,
     canvas::Canvas,
-    config::Config,
+    config::{Config, Language},
     fps::Capture,
     hud::{Hit, Hud},
     metrics::{Monitor, Sample},
     settings::{self, Action},
+    shortcut::{Binding, Shortcut},
 };
 use std::{
     os::windows::ffi::OsStrExt,
@@ -34,6 +35,7 @@ const DPI_CHANGED: u32 = WM_APP + 10;
 const SAMPLE: u32 = WM_APP + 11;
 const DISMISS: u32 = WM_APP + 12;
 const FINISH: u32 = WM_APP + 13;
+const CANCEL_EDIT: u32 = WM_APP + 14;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -79,6 +81,10 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 PostMessageW(h, DPI_CHANGED, 0, 0);
                 0
             }
+            WM_KILLFOCUS => {
+                PostMessageW(h, CANCEL_EDIT, 0, 0);
+                DefWindowProcW(h, msg, wp, lp)
+            }
             WM_ERASEBKGND => 1,
             _ => DefWindowProcW(h, msg, wp, lp),
         }
@@ -95,7 +101,7 @@ fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             ..Default::default()
         };
-        if RegisterClassW(&class) == 0 {
+        if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
             return Err(std::io::Error::last_os_error().to_string());
         }
         let mut r = RECT::default();
@@ -132,7 +138,7 @@ fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
         let panel = CreateWindowExW(
             flags,
             name,
-            w!("Rustimeter · Ajustes"),
+            w!("Rustimeter"),
             WS_POPUP,
             x,
             y,
@@ -238,24 +244,28 @@ struct Panel {
     focus: Option<Action>,
     slider: Option<Action>,
     notice: Option<&'static str>,
+    recording: bool,
+    unavailable: bool,
 }
 impl Panel {
-    fn new(h: HWND) -> Result<Self, String> {
+    fn new(h: HWND, lang: Language) -> Result<Self, String> {
         let scale = panel_scale(h);
         Ok(Self {
             h,
-            canvas: Canvas::new(settings::WIDTH, settings::HEIGHT, scale)?,
+            canvas: Canvas::new(settings::WIDTH, settings::HEIGHT, scale, lang)?,
             scale,
             open: false,
             focus: None,
             slider: None,
             notice: None,
+            recording: false,
+            unavailable: false,
         })
     }
-    fn align(&mut self, owner: HWND) -> Result<(), String> {
+    fn align(&mut self, owner: HWND, lang: Language) -> Result<(), String> {
         let scale = panel_scale(owner);
         if self.scale != scale {
-            self.canvas = Canvas::new(settings::WIDTH, settings::HEIGHT, scale)?;
+            self.canvas = Canvas::new(settings::WIDTH, settings::HEIGHT, scale, lang)?;
             self.scale = scale;
         }
         let r = rect(owner);
@@ -283,9 +293,20 @@ impl Panel {
         Ok(())
     }
     fn paint(&self, hud: &Hud) -> Result<(), String> {
-        settings::paint(&self.canvas, hud, self.focus, self.notice);
+        let lang = hud.config.language;
+        let notice = self.notice.or_else(|| {
+            (self.unavailable && !self.recording).then(|| {
+                lang.text(
+                    "Atajo no disponible. Elige otro para activar el paso de clics.",
+                    "Shortcut unavailable. Choose another to enable click-through.",
+                )
+            })
+        });
+        settings::paint(&self.canvas, hud, self.focus, notice, self.recording);
         if !self.canvas.show(self.h) {
-            return Err("No se pudo dibujar Ajustes.".into());
+            return Err(lang
+                .text("No se pudo dibujar Ajustes.", "Could not draw Settings.")
+                .into());
         }
         Ok(())
     }
@@ -300,6 +321,7 @@ struct Window {
     poller: Option<Poller>,
     persistent: bool,
     locked: bool,
+    binding: Binding,
     exit: bool,
 }
 impl Window {
@@ -308,7 +330,7 @@ impl Window {
         let mut hud = Hud::new(opts.cfg, opts.demo);
         let scale = dpi(h) * opts.cfg.zoom();
         let (w, height) = hud.size();
-        let canvas = Canvas::new(w, height, scale)?;
+        let canvas = Canvas::new(w, height, scale, opts.cfg.language)?;
         let capture = if opts.smoke {
             None
         } else {
@@ -319,20 +341,25 @@ impl Window {
             hud,
             canvas,
             scale,
-            panel: Panel::new(panel)?,
+            panel: Panel::new(panel, opts.cfg.language)?,
             capture,
             poller: (!opts.demo).then(|| Poller::new(h, opts.port, opts.cfg.refresh_ms)),
             persistent: !opts.demo && !opts.smoke,
             locked: false,
+            binding: Binding::default(),
             exit: false,
         };
+        app.update_title();
+        if app.persistent {
+            app.set_shortcut(opts.cfg.shortcut);
+        }
         app.apply_lock();
         Ok(app)
     }
     fn resize(&mut self) -> Result<(), String> {
         self.scale = dpi(self.h) * self.hud.config.zoom();
         let (w, h) = self.hud.size();
-        self.canvas = Canvas::new(w, h, self.scale)?;
+        self.canvas = Canvas::new(w, h, self.scale, self.hud.config.language)?;
         Ok(())
     }
     fn redraw(&self) -> Result<(), String> {
@@ -360,12 +387,16 @@ impl Window {
         if Config::path().is_some_and(|p| self.hud.config.save(&p).is_ok()) {
             return true;
         }
-        self.panel.notice = Some("No se pudo guardar config.json. Comprueba los permisos.");
+        self.panel.notice = Some(self.hud.config.language.text(
+            "No se pudo guardar config.json. Comprueba los permisos.",
+            "Could not save config.json. Check file permissions.",
+        ));
         false
     }
     fn open(&mut self) -> Result<(), String> {
-        self.panel.align(self.h)?;
+        self.panel.align(self.h, self.hud.config.language)?;
         self.panel.open = true;
+        self.panel.recording = false;
         self.panel.focus = None;
         self.panel.paint(&self.hud)?;
         unsafe {
@@ -375,10 +406,14 @@ impl Window {
         Ok(())
     }
     fn hide(&mut self) {
+        self.panel.recording = false;
         if !self.save() {
             message(
                 self.panel.h,
-                "No se pudo guardar config.json. Los cambios siguen activos hasta cerrar.",
+                self.hud.config.language.text(
+                    "No se pudo guardar config.json. Los cambios siguen activos hasta cerrar.",
+                    "Could not save config.json. Changes will last until you exit.",
+                ),
             );
         }
         if self.panel.slider.take().is_some() {
@@ -391,30 +426,92 @@ impl Window {
             ShowWindow(self.panel.h, SW_HIDE);
         }
     }
+    fn update_title(&self) {
+        let title = self
+            .hud
+            .config
+            .language
+            .text("Rustimeter · Ajustes", "Rustimeter · Settings");
+        unsafe {
+            SetWindowTextW(self.panel.h, wide(title).as_ptr());
+        }
+    }
+    fn set_shortcut(&mut self, candidate: Shortcut) {
+        self.panel.recording = false;
+        self.panel.notice = None;
+        if self.persistent && !self.binding.bind(self.h, candidate) {
+            self.panel.unavailable = !self.binding.active();
+            if !self.panel.unavailable {
+                self.panel.notice = Some(self.hud.config.language.text(
+                    "Atajo en uso o reservado. Se mantiene la combinación anterior.",
+                    "Shortcut in use or reserved. Your previous shortcut is still active.",
+                ));
+            }
+            return;
+        }
+        self.panel.unavailable = false;
+        self.hud.config.shortcut = candidate;
+    }
+    fn record_key(&mut self, key: u16) {
+        match key {
+            VK_ESCAPE => {
+                self.panel.recording = false;
+                self.panel.notice = None;
+            }
+            VK_CONTROL | VK_MENU | VK_SHIFT | VK_LWIN | VK_RWIN => {}
+            _ => {
+                if let Some(shortcut) = Shortcut::from_keydown(key) {
+                    self.set_shortcut(shortcut);
+                    self.save();
+                } else {
+                    self.panel.notice=Some(self.hud.config.language.text(
+                        "Usa Ctrl, Alt o Shift con otra tecla, o una tecla F salvo F12. Esc cancela.",
+                        "Use Ctrl, Alt or Shift with a key, or an F key except F12. Esc cancels."));
+                }
+            }
+        }
+    }
+    fn hotkey(&mut self, id: usize) -> Result<(), String> {
+        if self.binding.matches(id) {
+            if self.panel.recording {
+                self.record_key(VK_ESCAPE);
+            } else {
+                self.apply(Action::Through, 0.)?;
+            }
+        }
+        Ok(())
+    }
     fn apply_lock(&mut self) {
         if self.locked == self.hud.config.click_through {
             return;
         }
+        if self.hud.config.click_through && !self.binding.active() {
+            if self.persistent && self.binding.bind(self.h, self.hud.config.shortcut) {
+                self.panel.unavailable = false;
+            } else {
+                // A failed registration must never strand a click-through HUD.
+                self.panel.unavailable = true;
+                self.hud.config.click_through = false;
+                return;
+            }
+        }
         unsafe {
             let style = GetWindowLongPtrW(self.h, GWL_EXSTYLE);
             let bit = WS_EX_TRANSPARENT as isize;
-            if self.locked {
-                SetWindowLongPtrW(self.h, GWL_EXSTYLE, style & !bit);
-                UnregisterHotKey(self.h, 1);
+            let next = if self.locked {
+                style & !bit
             } else {
-                if RegisterHotKey(
-                    self.h,
-                    1,
-                    MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                    VK_F8.into(),
-                ) == 0
-                {
-                    self.panel.notice =
-                        Some("Ctrl + Alt + F8 está en uso. El visor sigue siendo interactivo.");
-                    self.hud.config.click_through = false;
-                    return;
-                }
-                SetWindowLongPtrW(self.h, GWL_EXSTYLE, style | bit);
+                style | bit
+            };
+            if SetWindowLongPtrW(self.h, GWL_EXSTYLE, next) == 0
+                && GetWindowLongPtrW(self.h, GWL_EXSTYLE) != next
+            {
+                self.hud.config.click_through = self.locked;
+                self.panel.notice = Some(self.hud.config.language.text(
+                    "No se pudo cambiar el paso de clics.",
+                    "Could not change click-through.",
+                ));
+                return;
             }
         }
         self.locked = self.hud.config.click_through;
@@ -429,10 +526,15 @@ impl Window {
             return;
         }
         let Ok(path) = std::env::current_exe() else {
-            self.panel.notice = Some("No se pudo localizar el ejecutable.");
+            self.panel.notice = Some(self.hud.config.language.text(
+                "No se pudo localizar el ejecutable.",
+                "Could not locate the executable.",
+            ));
             return;
         };
         let exe: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // The elevated instance must be able to reserve the same global shortcut.
+        self.binding.clear(self.h);
         let rc = unsafe {
             ShellExecuteW(
                 self.panel.h,
@@ -446,13 +548,32 @@ impl Window {
         if rc > 32 {
             self.exit = true;
         } else {
-            self.panel.notice = Some("Elevación cancelada o denegada. La sesión sigue abierta.");
+            self.set_shortcut(self.hud.config.shortcut);
+            if !self.binding.active() {
+                self.hud.config.click_through = false;
+                self.apply_lock();
+                self.save();
+                return;
+            }
+            self.panel.notice = Some(self.hud.config.language.text(
+                "Elevación cancelada o denegada. La sesión sigue abierta.",
+                "Elevation canceled or denied. The current session is still open.",
+            ));
         }
     }
     fn apply(&mut self, action: Action, x: f32) -> Result<(), String> {
         self.panel.notice = None;
+        self.panel.recording = false;
         let before = self.hud.config;
         match action {
+            Action::Shortcut => {
+                self.panel.recording = true;
+                unsafe {
+                    SetFocus(self.panel.h);
+                }
+                return Ok(());
+            }
+            Action::ResetShortcut => self.set_shortcut(Shortcut::default()),
             Action::Done => {
                 self.hide();
                 return Ok(());
@@ -473,6 +594,9 @@ impl Window {
             _ => action.change(&mut self.hud.config, x),
         }
         let after = self.hud.config;
+        if before.language != after.language {
+            self.update_title();
+        }
         if before.refresh_ms != after.refresh_ms {
             if let Some(p) = &self.poller {
                 let _ = p.rates.send(after.refresh_ms);
@@ -500,8 +624,21 @@ impl Window {
         let y = ((m.lParam >> 16) as i16) as f32 / self.panel.scale;
         let hit = || settings::hit(&self.hud, x, y);
         match m.message {
+            CANCEL_EDIT => {
+                if !self.panel.recording {
+                    return Ok(false);
+                }
+                self.record_key(VK_ESCAPE);
+            }
             WM_LBUTTONDOWN => {
-                if let Some(a) = hit() {
+                let action = hit();
+                if self.panel.recording {
+                    self.record_key(VK_ESCAPE);
+                    if action == Some(Action::Shortcut) {
+                        return Ok(true);
+                    }
+                }
+                if let Some(a) = action {
                     self.panel.focus = Some(a);
                     if a.slider() {
                         self.panel.slider = Some(a);
@@ -555,6 +692,11 @@ impl Window {
                     self.panel.focus = None;
                 }
             }
+            WM_KEYDOWN | WM_SYSKEYDOWN if self.panel.recording => {
+                if m.lParam & (1 << 30) == 0 {
+                    self.record_key(m.wParam as u16);
+                }
+            }
             WM_KEYDOWN => {
                 let key = m.wParam as u16;
                 match key {
@@ -588,7 +730,12 @@ impl Window {
                 let scale = panel_scale(self.panel.h);
                 if self.panel.scale != scale {
                     self.panel.scale = scale;
-                    self.panel.canvas = Canvas::new(settings::WIDTH, settings::HEIGHT, scale)?;
+                    self.panel.canvas = Canvas::new(
+                        settings::WIDTH,
+                        settings::HEIGHT,
+                        scale,
+                        self.hud.config.language,
+                    )?;
                 }
             }
             _ => {
@@ -616,19 +763,30 @@ impl Window {
             let until = Instant::now() + Duration::from_secs(8);
             while !self.receive() {
                 if Instant::now() >= until {
-                    return Err("No se recibió la primera muestra.".into());
+                    return Err(self
+                        .hud
+                        .config
+                        .language
+                        .text(
+                            "No se recibió la primera muestra.",
+                            "The first sample did not arrive.",
+                        )
+                        .into());
                 }
                 thread::sleep(Duration::from_millis(10));
             }
         }
-        self.panel.align(self.h)?;
+        self.panel.align(self.h, self.hud.config.language)?;
         self.panel.open = true;
         self.hud.fps_error = Some(5);
-        for l in crate::config::Layout::ALL {
-            self.apply(Action::Layout(l), 0.)?;
-            for t in crate::config::Theme::ALL {
-                self.apply(Action::Theme(t), 0.)?;
-                self.redraw()?;
+        for language in [Language::Es, Language::En] {
+            self.apply(Action::SetLanguage(language), 0.)?;
+            for l in crate::config::Layout::ALL {
+                self.apply(Action::Layout(l), 0.)?;
+                for t in crate::config::Theme::ALL {
+                    self.apply(Action::Theme(t), 0.)?;
+                    self.redraw()?;
+                }
             }
         }
         for r in crate::config::RATES {
@@ -684,7 +842,7 @@ impl Window {
                         continue;
                     }
                 }
-                WM_HOTKEY if m.wParam == 1 && self.locked => self.apply(Action::Through, 0.)?,
+                WM_HOTKEY => self.hotkey(m.wParam)?,
                 DPI_CHANGED => self.resize()?,
                 WM_MOUSEMOVE => {
                     let item = hit();
@@ -721,7 +879,13 @@ impl Window {
             self.redraw()?;
         }
         if !self.save() {
-            message(self.h, "No se pudo guardar la configuración.");
+            message(
+                self.h,
+                self.hud.config.language.text(
+                    "No se pudo guardar la configuración.",
+                    "Could not save settings.",
+                ),
+            );
         }
         Ok(())
     }
@@ -730,10 +894,8 @@ impl Drop for Window {
     fn drop(&mut self) {
         self.poller.take();
         self.capture.take();
+        self.binding.clear(self.h);
         unsafe {
-            if self.locked {
-                UnregisterHotKey(self.h, 1);
-            }
             DestroyWindow(self.h);
         }
     }
@@ -783,8 +945,47 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_toggles_native_transparency_and_cancel_keeps_binding() {
+        let _runtime = crate::canvas::Runtime::start(Language::En).unwrap();
+        let opts = Options {
+            demo: true,
+            ..Default::default()
+        };
+        let mut window = Window::new(&opts).unwrap();
+        window.apply(Action::SetLanguage(Language::En), 0.).unwrap();
+        assert!(crate::diagnosis(&window.hud).contains("CPU sensors"));
+        assert_eq!(window.hud.fps_status(), "Demo data");
+        let key: Shortcut = serde_json::from_str(r#""Ctrl + Alt + Shift + F21""#).unwrap();
+        window.set_shortcut(key);
+        assert!(window.binding.bind(window.h, key));
+        let transparent =
+            |h| unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT as isize != 0 };
+        window.hotkey(1).unwrap();
+        assert!(transparent(window.h));
+        assert!(window.hud.config.click_through);
+        window.panel.recording = true;
+        window.record_key(VK_F12);
+        assert!(window.panel.notice.is_some());
+        window.record_key(VK_ESCAPE);
+        assert!(!window.panel.recording);
+        assert_eq!(window.hud.config.shortcut, key);
+        window.hotkey(2).unwrap();
+        assert!(transparent(window.h));
+        window.hotkey(1).unwrap();
+        assert!(!transparent(window.h));
+        assert!(!window.hud.config.click_through);
+        window.binding.clear(window.h);
+        window.apply(Action::Through, 0.).unwrap();
+        assert!(!transparent(window.h));
+        window.apply(Action::ResetShortcut, 0.).unwrap();
+        assert_eq!(window.hud.config.shortcut, Shortcut::default());
+        window.apply(Action::SetLanguage(Language::Es), 0.).unwrap();
+        assert!(crate::diagnosis(&window.hud).contains("Sensores CPU"));
+    }
+
+    #[test]
     fn updates_resume_after_nested_message_loop() {
-        let _runtime = crate::canvas::Runtime::start().unwrap();
+        let _runtime = crate::canvas::Runtime::start(Language::Es).unwrap();
         let opts = Options {
             smoke: true,
             cfg: Config {

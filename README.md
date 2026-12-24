@@ -1,5 +1,7 @@
 <h1 align="center">Rustimeter</h1>
 
+<p align="center"><strong>Español</strong> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <strong>Tu partida y el rendimiento de tu PC, de un vistazo.</strong><br>
   HUD portátil para Windows x64 escrito en Rust con Win32 y GDI+.
@@ -45,9 +47,8 @@
 1. Descarga el archivo que termina en `-win64.zip` desde [Releases](https://github.com/Nigiriidesalmon/Rustimeter/releases/latest), extráelo y abre `rustimeter.exe`. El ejecutable portátil se distribuye sin firma digital. Puedes usarlo sin instalar Rust.
 2. Arrastra la cabecera o las etiquetas para colocar el HUD. En juegos, prueba el modo **ventana sin bordes**. La pantalla completa exclusiva puede ocultarlo.
 3. Haz clic derecho o pulsa **…** para elegir los módulos, el estilo, una de las seis paletas y el intervalo de actualización (250, 500 o 1000 ms).
-4. Activa **Dejar pasar clics** si quieres usar el ratón en el juego a través del HUD. Pulsa **Ctrl + Alt + F8** para recuperar el control.
-
-**Si vienes de Ferrite HUD**, cierra la versión anterior. Rustimeter conserva tus preferencias y tu posición en pantalla al [importar el perfil anterior](docs/GUIA.md#actualizar-desde-ferrite-hud).
+4. En la parte superior de **Ajustes**, elige **Español** o **English**. Rustimeter aplica y guarda el idioma al instante.
+5. Pulsa **Ctrl + Alt + F8** para activar o desactivar **Dejar pasar clics**. Para cambiar la combinación, pulsa el botón con el lápiz en **Atajo de clics** y presiona las teclas nuevas. **Esc** cancela la edición y **Restablecer** recupera el atajo original.
 
 ## Qué puedes medir
 

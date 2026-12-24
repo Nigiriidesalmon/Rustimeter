@@ -24,5 +24,8 @@ jobs:
           $exe = ".\target\$env:CARGO_BUILD_TARGET\release\rustimeter.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Window smoke test failed" }
-          $p = Start-Process -FilePath $exe -ArgumentList '--demo','--layout','Vibrant','--snapshot','preview.png' -WindowStyle Hidden -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList '--demo','--lang','en','--layout','Vibrant','--snapshot','preview.png','--report','report.txt' -WindowStyle Hidden -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path preview.png)) { throw "PNG export failed" }
+          if (!(Select-String -Quiet -LiteralPath report.txt -Pattern 'CPU sensors')) { throw "English report failed" }
+          $p = Start-Process -FilePath $exe -ArgumentList '--demo','--lang','es','--settings','--snapshot','settings.png' -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path settings.png)) { throw "Spanish settings export failed" }

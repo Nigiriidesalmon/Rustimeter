@@ -111,7 +111,16 @@ impl Hud {
             Gpu => {
                 let g = s.gpu;
                 if g.load.is_none() && g.temp.is_none() && g.power.is_none() && g.memory.is_none() {
-                    c.text(96., y, 13., false, p.dim, "NVIDIA · NVML no disponible");
+                    c.text(
+                        96.,
+                        y,
+                        13.,
+                        false,
+                        p.dim,
+                        self.config
+                            .language
+                            .text("NVIDIA · NVML no disponible", "NVIDIA · NVML unavailable"),
+                    );
                     return;
                 }
                 ring(105., g.load, 100., false, val(g.load, " %"));

@@ -2,17 +2,20 @@
 //! A single geometry table serves rendering, pointer input and keyboard focus.
 use crate::{
     canvas::Canvas,
-    config::{Config, Layout, Module, RATES, Theme},
+    config::{Config, Language, Layout, Module, RATES, Theme},
     hud::Hud,
     palette::mix,
     sensors::Provider,
 };
 pub const WIDTH: f32 = 494.;
-pub const HEIGHT: f32 = 656.;
+pub const HEIGHT: f32 = 710.;
 const START: f32 = 161.;
 const END: f32 = 401.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    SetLanguage(Language),
+    Shortcut,
+    ResetShortcut,
     Layout(Layout),
     Theme(Theme),
     Opacity,
@@ -35,6 +38,7 @@ impl Action {
     pub fn change(self, c: &mut Config, x: f32) {
         let t = ((x - START) / (END - START)).clamp(0., 1.);
         match self {
+            Self::SetLanguage(lang) => c.language = lang,
             Self::Layout(l) => c.layout = l,
             Self::Theme(t) => c.theme = t,
             Self::Opacity => c.opacity = (t * 100.).round() as u8,
@@ -63,9 +67,11 @@ impl Control {
 }
 fn controls(hud: &Hud) -> Vec<Control> {
     use Action::*;
-    let mut list = Vec::with_capacity(26);
+    let mut list = Vec::with_capacity(32);
     let mut add = |action, x, y, w, h| list.push(Control { action, x, y, w, h });
     add(Done, 445., 30., 30., 30.);
+    add(SetLanguage(Language::Es), 258., 30., 84., 29.);
+    add(SetLanguage(Language::En), 348., 30., 84., 29.);
     for (i, l) in crate::config::Layout::ALL.into_iter().enumerate() {
         add(Layout(l), 22. + 152. * i as f32, 99., 146., 36.);
     }
@@ -102,9 +108,11 @@ fn controls(hud: &Hud) -> Vec<Control> {
         add(Through, 23., 561., 249., 28.);
         add(Compact, 290., 561., 180., 28.);
     }
-    add(Info, 22., 619., 121., 35.);
-    add(Exit, 155., 619., 130., 35.);
-    add(Done, 353., 619., 118., 35.);
+    add(Shortcut, 155., 599., 205., 32.);
+    add(ResetShortcut, 367., 599., 104., 32.);
+    add(Info, 22., 673., 121., 35.);
+    add(Exit, 155., 673., 130., 35.);
+    add(Done, 353., 673., 118., 35.);
     list
 }
 pub fn hit(h: &Hud, x: f32, y: f32) -> Option<Action> {
@@ -127,10 +135,11 @@ pub fn next(h: &Hud, current: Option<Action>, back: bool) -> Action {
     .action
 }
 
-pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) {
+pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, recording: bool) {
     use Action::*;
     let cfg = h.config;
     let p = cfg.theme.palette();
+    let lang = cfg.language;
     c.clear();
     c.rect(0., 0., WIDTH - 1., HEIGHT - 1., 17., p.track);
     c.rect(1., 1., WIDTH - 3., HEIGHT - 3., 16., p.bg);
@@ -146,18 +155,46 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
         2.5,
         p.accent,
     );
-    c.text(57., 29., 19., true, p.text, "Ajustes");
-    c.text(144., 31., 11., true, p.dim, "RUSTIMETER");
+    c.text(
+        57.,
+        29.,
+        19.,
+        true,
+        p.text,
+        lang.text("Ajustes", "Settings"),
+    );
+    c.text(148., 31., 11., true, p.dim, "RUSTIMETER");
     let section = |y, s| c.text(23., y, 11., true, p.accent, s);
-    section(64., "ESTILO");
-    section(134., "PALETA");
-    section(356., "MÓDULOS VISIBLES");
-    for y in [216., 409., 592.] {
+    section(64., lang.text("ESTILO", "LAYOUT"));
+    section(134., lang.text("PALETA", "THEME"));
+    section(356., lang.text("MÓDULOS VISIBLES", "VISIBLE MODULES"));
+    for y in [216., 409., 646.] {
         c.line(&[(23., y), (470., y)], 1., p.track);
     }
-    c.text(23., 239., 13., true, p.text, "Opacidad del fondo");
-    c.text(23., 276., 13., true, p.text, "Escala del HUD");
-    c.text(23., 316., 13., true, p.text, "Actualización");
+    c.text(
+        23.,
+        239.,
+        13.,
+        true,
+        p.text,
+        lang.text("Opacidad del fondo", "Background opacity"),
+    );
+    c.text(
+        23.,
+        276.,
+        13.,
+        true,
+        p.text,
+        lang.text("Escala del HUD", "HUD scale"),
+    );
+    c.text(
+        23.,
+        316.,
+        13.,
+        true,
+        p.text,
+        lang.text("Actualización", "Refresh interval"),
+    );
     c.text(
         422.,
         239.,
@@ -169,12 +206,21 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
     c.text(422., 276., 13., true, p.accent, &format!("{} %", cfg.scale));
     c.rect(16., 418., 461., 56., 10., p.panel);
     if h.demo {
-        c.text(30., 435., 13., true, p.text, "Captura de FPS");
+        c.text(
+            30.,
+            435.,
+            13.,
+            true,
+            p.text,
+            lang.text("Captura de FPS", "FPS capture"),
+        );
     }
     let status = if h.fps_error == Some(5) {
-        "ETW · Acceso denegado".into()
+        lang.text("ETW · Acceso denegado", "ETW · Access denied")
+            .into()
     } else if h.fps_error.is_some() {
-        "ETW · Error de captura".into()
+        lang.text("ETW · Error de captura", "ETW · Capture failed")
+            .into()
     } else {
         h.fps_status()
     };
@@ -189,10 +235,18 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
         13.,
         true,
         p.text,
-        &format!("Sensores CPU · {}", source.name()),
+        &format!(
+            "{} · {}",
+            lang.text("Sensores CPU", "CPU sensors"),
+            source.name(lang)
+        ),
     );
     let details = if !active {
-        "Abre HWiNFO o LibreHardwareMonitor para ver °C y W.".into()
+        lang.text(
+            "Abre HWiNFO o LibreHardwareMonitor para ver °C y W.",
+            "Open HWiNFO or LibreHardwareMonitor to see °C and W.",
+        )
+        .into()
     } else {
         let t = h
             .sample
@@ -204,7 +258,11 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
             .sensors
             .power
             .map_or_else(|| "—".into(), |v| format!("{v:.1} W"));
-        format!("Temperatura   {t}       Potencia   {w}")
+        format!(
+            "{}   {t}       {}   {w}",
+            lang.text("Temperatura", "Temperature"),
+            lang.text("Potencia", "Power")
+        )
     };
     c.text(30., 519., 12., false, p.dim, &details);
     if h.demo {
@@ -214,21 +272,43 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
             13.,
             true,
             p.accent,
-            "DEMO · No se guardan los cambios",
+            lang.text(
+                "DEMO · No se guardan los cambios",
+                "DEMO · Changes are temporary",
+            ),
         );
     }
-    if let Some(w) = warning {
-        c.text(23., 580., 11., true, p.accent, w);
-    } else if !h.demo {
-        c.text(
-            48.,
-            581.,
-            11.,
-            false,
-            p.dim,
-            "Ctrl + Alt + F8 para recuperar el control",
-        );
-    }
+    c.text(
+        23.,
+        599.,
+        13.,
+        true,
+        p.text,
+        lang.text("Atajo de clics", "Click-through key"),
+    );
+    let hint = if recording {
+        lang.text(
+            "Pulsa la combinación nueva o Esc para cancelar.",
+            "Press the new shortcut or Esc to cancel.",
+        )
+    } else {
+        lang.text(
+            "El atajo activa y desactiva el paso de clics.",
+            "The shortcut toggles click-through on and off.",
+        )
+    };
+    c.text(
+        23.,
+        630.,
+        11.,
+        warning.is_some(),
+        if warning.is_some() || recording {
+            p.accent
+        } else {
+            p.dim
+        },
+        warning.unwrap_or(hint),
+    );
     for control in controls(h) {
         let Control {
             action,
@@ -290,6 +370,61 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
             );
         };
         match action {
+            SetLanguage(locale) => {
+                let on = lang == locale;
+                button(on);
+                c.text(
+                    x + 20.,
+                    y,
+                    12.,
+                    true,
+                    if on { p.accent } else { p.text },
+                    locale.text("Español", "English"),
+                );
+            }
+            Shortcut => {
+                button(recording);
+                let label = cfg.shortcut.label();
+                let title = if recording {
+                    lang.text("Pulsa las teclas…", "Press keys…")
+                } else {
+                    &label
+                };
+                c.text(
+                    x + 13.,
+                    y,
+                    12.,
+                    true,
+                    if recording || over { p.accent } else { p.text },
+                    title,
+                );
+                let end = x + w - 19.;
+                let ink = if over || recording { p.accent } else { p.dim };
+                c.line(
+                    &[
+                        (end - 5., y + 5.),
+                        (end - 4., y + 1.),
+                        (end + 3., y - 6.),
+                        (end + 6., y - 3.),
+                        (end - 1., y + 4.),
+                        (end - 5., y + 5.),
+                    ],
+                    1.3,
+                    ink,
+                );
+                c.line(&[(end + 1., y - 4.), (end + 4., y - 1.)], 1.3, ink);
+            }
+            ResetShortcut => {
+                button(false);
+                c.text(
+                    x + if lang == Language::Es { 16. } else { 36. },
+                    y,
+                    12.,
+                    true,
+                    p.text,
+                    lang.text("Restablecer", "Reset"),
+                );
+            }
             Layout(l) => {
                 let on = l == cfg.layout;
                 button(on);
@@ -358,9 +493,15 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
                 c.dot(px, y, 3.2, p.bg);
             }
             Module(m) => check(cfg.modules.has(m), m.label()),
-            Capture => check(cfg.capture, "Captura de FPS · ETW"),
-            Through => check(cfg.click_through, "Dejar pasar clics"),
-            Compact => check(cfg.compact, "Ocultar cabecera"),
+            Capture => check(
+                cfg.capture,
+                lang.text("Captura de FPS · ETW", "FPS capture · ETW"),
+            ),
+            Through => check(
+                cfg.click_through,
+                lang.text("Dejar pasar clics", "Click-through"),
+            ),
+            Compact => check(cfg.compact, lang.text("Ocultar cabecera", "Hide header")),
             Done if y < 40. => {
                 if over {
                     c.rect(x, y - 15., 30., 30., 7., p.track);
@@ -381,14 +522,20 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
                         p.accent
                     },
                 );
-                c.text(x + 43., y, 13., true, p.bg, "Listo");
+                c.text(x + 43., y, 13., true, p.bg, lang.text("Listo", "Done"));
             }
             Admin | Retry | Info | Exit => {
                 let (title, left) = match action {
-                    Admin => ("Reiniciar con permisos (Admin)", 20.),
-                    Retry => ("Reintentar captura", 56.),
-                    Info => ("Diagnóstico", 22.),
-                    _ => ("Cerrar HUD", 28.),
+                    Admin => {
+                        if lang == Language::Es {
+                            ("Reiniciar con permisos (Admin)", 20.)
+                        } else {
+                            ("Restart as administrator", 43.)
+                        }
+                    }
+                    Retry => (lang.text("Reintentar captura", "Retry capture"), 56.),
+                    Info => (lang.text("Diagnóstico", "Diagnostics"), 22.),
+                    _ => (lang.text("Cerrar HUD", "Close HUD"), 28.),
                 };
                 button(matches!(action, Admin | Retry));
                 c.text(
@@ -418,6 +565,14 @@ mod tests {
     #[test]
     fn settings_hit_and_permission_state() {
         let mut h = Hud::new(Config::default(), false);
+        assert_eq!(hit(&h, 282., 30.), Some(Action::SetLanguage(Language::Es)));
+        assert_eq!(hit(&h, 404., 30.), Some(Action::SetLanguage(Language::En)));
+        assert_eq!(hit(&h, 210., 599.), Some(Action::Shortcut));
+        assert_eq!(hit(&h, 397., 599.), Some(Action::ResetShortcut));
+        assert_eq!(
+            next(&h, Some(Action::Shortcut), false),
+            Action::ResetShortcut
+        );
         assert!(hit(&h, 310., 446.).is_none());
         h.fps_error = Some(5);
         assert_eq!(hit(&h, 310., 446.), Some(Action::Admin));

@@ -1,6 +1,7 @@
 use super::*;
 impl Hud {
     pub(super) fn vibrant(&self, c: &Canvas, p: Palette, m: Module, y: f32) {
+        let lang = self.config.language;
         let s = self.sample;
         let load = match m {
             Cpu => s.cpu,
@@ -20,16 +21,20 @@ impl Hud {
             12.,
             true,
             tone,
-            if m == Frame { "TIEMPO" } else { m.label() },
+            if m == Frame {
+                lang.text("TIEMPO", "TIME")
+            } else {
+                m.label()
+            },
         );
         let vram = format!("{} VRAM", memory(s.gpu.memory));
         let detail = match m {
-            Cpu => "Procesador",
+            Cpu => lang.text("Procesador", "Processor"),
             Gpu if s.gpu.memory.is_some() => &vram,
-            Gpu => "Gráfica",
-            Ram => "Memoria",
-            Fps => "Fotogramas",
-            Frame => "Por frame",
+            Gpu => lang.text("Gráfica", "Graphics"),
+            Ram => lang.text("Memoria", "Memory"),
+            Fps => lang.text("Fotogramas", "Frames"),
+            Frame => lang.text("Por frame", "Per frame"),
         };
         c.text(30., y + 10., 11., false, p.dim, detail);
         if matches!(m, Fps | Frame) && s.frames.is_none() {
@@ -59,9 +64,9 @@ impl Hud {
                 true,
                 p.dim,
                 if m == Fps {
-                    "EN 1 SEGUNDO"
+                    lang.text("EN 1 SEGUNDO", "LAST SECOND")
                 } else {
-                    "MEDIA · 1 S"
+                    lang.text("MEDIA · 1 S", "AVG · 1 S")
                 },
             );
         }
@@ -75,7 +80,14 @@ impl Hud {
                     .frames
                     .map(|f| f.source.label().split(' ').next().unwrap_or("ETW"))
                     .unwrap_or("ETW");
-                c.text(223., y - 10., 11., true, p.dim, "ORIGEN");
+                c.text(
+                    223.,
+                    y - 10.,
+                    11.,
+                    true,
+                    p.dim,
+                    lang.text("ORIGEN", "SOURCE"),
+                );
                 c.text(223., y + 9., 13., true, tone, src);
             }
             Cpu | Gpu => {
@@ -106,7 +118,7 @@ impl Hud {
                         12.,
                         false,
                         p.dim,
-                        &format!("de {:.1} GiB", gib(total)),
+                        &format!("{} {:.1} GiB", lang.text("de", "of"), gib(total)),
                     );
                 }
                 for i in 0..24 {

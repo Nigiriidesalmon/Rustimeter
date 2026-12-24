@@ -1,8 +1,7 @@
-RUSTIMETER    /    0.2.2    /    Windows x64 · MSVC
+RUSTIMETER    /    0.3.0    /    Windows x64 · MSVC
 
 Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
-Rustimeter importa los ajustes de Ferrite HUD si aún no tienes un perfil.
-El archivo anterior se conserva.
+For the English guide, see README.txt.
 
 Extrae todo el ZIP y abre rustimeter.exe. Es una versión portátil sin
 firma digital. No necesita instalar Rust ni modificar el inicio de Windows.
@@ -18,8 +17,11 @@ opacidad del fondo, la escala, los módulos y el intervalo de actualización.
 La configuración y la posición se guardan automáticamente en
 %APPDATA%\Rustimeter\config.json
 
-Si activas "Dejar pasar clics", pulsa Ctrl + Alt + F8 para recuperar
-el control. Para jugar, prueba el modo ventana sin bordes.
+Elige Español o English en la parte superior de Ajustes.
+Ctrl + Alt + F8 activa o desactiva "Dejar pasar clics". Para cambiarlo,
+pulsa el lápiz en "Atajo de clics" y presiona la combinación nueva.
+Esc cancela la edición. Restablecer recupera el atajo inicial.
+Para jugar, prueba el modo ventana sin bordes.
 
 FPS Y FRAMETIME
 
