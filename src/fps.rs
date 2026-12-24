@@ -36,7 +36,7 @@ impl Source {
     }
 }
 const SECOND: i64 = 10_000_000; // ProcessTrace converts QPC timestamps to 100 ns.
-const LOG_NAME: *const u16 = w!("FerriteHUD.DXGI");
+const LOG_NAME: *const u16 = w!("Rustimeter.DXGI");
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
@@ -309,7 +309,7 @@ impl Capture {
         if !capture.providers.iter().any(|&v| v) {
             return Err(if codes.contains(&5) { 5 } else { codes[0] });
         }
-        let mut name: Vec<u16> = "FerriteHUD.DXGI".encode_utf16().chain([0]).collect();
+        let mut name: Vec<u16> = "Rustimeter.DXGI".encode_utf16().chain([0]).collect();
         let mut log = EVENT_TRACE_LOGFILEW {
             LoggerName: name.as_mut_ptr(),
             Context: Arc::as_ptr(&frames).cast_mut().cast(),

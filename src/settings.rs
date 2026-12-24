@@ -147,7 +147,7 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>) 
         p.accent,
     );
     c.text(57., 29., 19., true, p.text, "Ajustes");
-    c.text(144., 31., 11., true, p.dim, "FERRITE HUD");
+    c.text(144., 31., 11., true, p.dim, "RUSTIMETER");
     let section = |y, s| c.text(23., y, 11., true, p.accent, s);
     section(64., "ESTILO");
     section(134., "PALETA");

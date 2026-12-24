@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn reads_named_mapping_without_touching_a_real_sensor() {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-        let name: Vec<u16> = format!("Local\\FerriteHudTest-{}", std::process::id())
+        let name: Vec<u16> = format!("Local\\RustimeterTest-{}", std::process::id())
             .encode_utf16()
             .chain([0])
             .collect();

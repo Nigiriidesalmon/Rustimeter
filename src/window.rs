@@ -43,7 +43,7 @@ fn message(window: HWND, s: &str) {
         MessageBoxW(
             window,
             wide(s).as_ptr(),
-            w!("Ferrite HUD"),
+            w!("Rustimeter"),
             MB_OK | MB_ICONINFORMATION | MB_TOPMOST,
         );
     }
@@ -87,7 +87,7 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
     unsafe {
         let instance = GetModuleHandleW(null());
-        let name = w!("FerriteHUD.Window");
+        let name = w!("Rustimeter.Window");
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
             hInstance: instance,
@@ -115,7 +115,7 @@ fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
         let h = CreateWindowExW(
             flags | WS_EX_NOACTIVATE,
             name,
-            w!("Ferrite HUD"),
+            w!("Rustimeter"),
             WS_POPUP,
             x,
             y,
@@ -132,7 +132,7 @@ fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
         let panel = CreateWindowExW(
             flags,
             name,
-            w!("Ferrite HUD · Ajustes"),
+            w!("Rustimeter · Ajustes"),
             WS_POPUP,
             x,
             y,

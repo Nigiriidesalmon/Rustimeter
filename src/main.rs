@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
-//! Ferrite HUD — a portable Windows performance panel.
+//! Rustimeter — a portable Windows performance panel.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
-compile_error!("Ferrite HUD targets 64-bit Windows on x86-64.");
+compile_error!("Rustimeter targets 64-bit Windows on x86-64.");
 
 mod canvas;
 mod config;
@@ -68,7 +68,7 @@ impl Options {
                 }
                 Some("--snapshot")=>opts.snapshot=Some(args.next().ok_or("Indica una ruta PNG.")?.into()),
                 Some("--report")=>opts.report=Some(args.next().ok_or("Indica una ruta de texto.")?.into()),
-                _=>return Err("Opciones de Ferrite HUD\n\n--compact   --scale 1.25   --opacity 80   --demo\n--fps   --no-fps   --lhm 8085   --settings\n--layout Cards   --theme Mint\n--snapshot captura.png   --report informe.txt".into()),
+                _=>return Err("Opciones de Rustimeter\n\n--compact   --scale 1.25   --opacity 80   --demo\n--fps   --no-fps   --lhm 8085   --settings\n--layout Cards   --theme Mint\n--snapshot captura.png   --report informe.txt".into()),
             }
         }
         Ok(opts)
@@ -107,7 +107,7 @@ fn diagnosis(h: &Hud) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "Ferrite HUD {} · {}\n{} · {} · {} ms\n\nCPU     {}   ·   {}   ·   {}   ·   {}\nGPU     {}   ·   {}   ·   {}\nVRAM   {}\nRAM     {}\n\nSensores CPU · {}\n{}\nProveedores ETW · {}",
+        "Rustimeter {} · {}\n{} · {} · {} ms\n\nCPU     {}   ·   {}   ·   {}   ·   {}\nGPU     {}   ·   {}   ·   {}\nVRAM   {}\nRAM     {}\n\nSensores CPU · {}\n{}\nProveedores ETW · {}",
         env!("CARGO_PKG_VERSION"),
         mode,
         h.config.layout.label(),

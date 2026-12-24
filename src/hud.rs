@@ -109,7 +109,7 @@ impl Hud {
         if let Some(e) = self.fps_error {
             return match e {
                 5 => "Se necesitan permisos de registro".into(),
-                183 => "Ya hay una sesión de Ferrite activa".into(),
+                183 => "Ya hay una sesión de Rustimeter activa".into(),
                 _ => format!("Error ETW {e} · Pulsa para reintentar"),
             };
         }
@@ -245,8 +245,7 @@ impl Hud {
             2.6,
             p.accent,
         );
-        c.text(48., 19., 16., true, p.text, "Ferrite");
-        c.text(105., 20., 11., true, p.accent, "HUD");
+        c.text(48., 19., 16., true, p.text, "Rustimeter");
         if self.demo {
             c.text(150., 20., 11., true, p.dim, "DEMO");
         }

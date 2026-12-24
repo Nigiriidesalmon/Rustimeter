@@ -165,7 +165,7 @@ impl Config {
     pub fn path() -> Option<PathBuf> {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
-            .map(|p| p.join("FerriteHUD").join("config.json"))
+            .map(|p| p.join("Rustimeter").join("config.json"))
             .or_else(|| {
                 std::env::current_exe()
                     .ok()
@@ -173,7 +173,18 @@ impl Config {
             })
     }
     pub fn load(path: &Path) -> Self {
+        // Only import the old profile on first use. Never modify the original
+        // or silently replace a damaged Rustimeter profile with old settings.
         let mut cfg: Self = fs::read(path)
+            .or_else(|err| {
+                if err.kind() == io::ErrorKind::NotFound && path.ends_with("Rustimeter/config.json")
+                {
+                    if let Some(base) = path.parent().and_then(Path::parent) {
+                        return fs::read(base.join("FerriteHUD/config.json"));
+                    }
+                }
+                Err(err)
+            })
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
@@ -221,8 +232,41 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn import_legacy_profile_only_if_new_profile_is_missing() {
+        let root = std::env::temp_dir().join(format!("rustimeter-import-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let old = root.join("FerriteHUD/config.json");
+        let new = root.join("Rustimeter/config.json");
+        let previous = Config {
+            theme: Theme::Amber,
+            layout: Layout::Minimal,
+            position: Some([-120, 25]),
+            ..Config::default()
+        };
+        previous.save(&old).unwrap();
+        let original = fs::read(&old).unwrap();
+        assert_eq!(Config::load(&new), previous);
+        assert!(!new.exists());
+        let current = Config {
+            theme: Theme::Cyan,
+            ..previous
+        };
+        current.save(&new).unwrap();
+        assert_eq!(Config::load(&new), current);
+        fs::write(&new, b"{").unwrap();
+        assert_eq!(Config::load(&new), Config::default());
+        assert_eq!(fs::read(&old).unwrap(), original);
+        for file in [&old, &new] {
+            fs::remove_file(file).unwrap();
+            fs::remove_dir(file.parent().unwrap()).unwrap();
+        }
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn persistence_and_range_checks() {
-        let path = std::env::temp_dir().join(format!("ferrite-test-{}.json", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("rustimeter-test-{}.json", std::process::id()));
         let mut c = Config {
             layout: Layout::Vibrant,
             theme: Theme::Amber,

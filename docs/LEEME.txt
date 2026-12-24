@@ -1,0 +1,58 @@
+RUSTIMETER    /    0.2.2    /    Windows x64 · MSVC
+
+Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
+Rustimeter importa los ajustes de Ferrite HUD si aún no tienes un perfil.
+El archivo anterior se conserva.
+
+Extrae todo el ZIP y abre rustimeter.exe. Es una versión portátil sin
+firma digital. No necesita instalar Rust ni modificar el inicio de Windows.
+
+AJUSTES
+
+Pulsa el botón de tres puntos o haz clic derecho en el HUD.
+Arrastra la cabecera o las etiquetas para moverlo. Las flechas ocultan
+la cabecera. Con el clic derecho puedes volver a activarla.
+
+Elige Cards, Minimal o Vibrant y una de las seis paletas. Ajusta la
+opacidad del fondo, la escala, los módulos y el intervalo de actualización.
+La configuración y la posición se guardan automáticamente en
+%APPDATA%\Rustimeter\config.json
+
+Si activas "Dejar pasar clics", pulsa Ctrl + Alt + F8 para recuperar
+el control. Para jugar, prueba el modo ventana sin bordes.
+
+FPS Y FRAMETIME
+
+Si Windows deniega el acceso a ETW, abre Ajustes y pulsa "Reiniciar con
+permisos (Admin)". La petición de UAC es opcional. Si la cancelas, puedes
+seguir utilizando el visor. No se modifican los permisos de tu cuenta.
+Vuelve al juego para obtener muestras. El 1% low requiere cien intervalos.
+
+La captura utiliza DXGI, Direct3D 9 y Windows DxgKrnl. Los juegos Vulkan
+dependen de que el controlador atribuya las presentaciones al proceso
+del juego. Diagnóstico muestra las fuentes disponibles. No se inyecta
+código en juegos. Ocultar FPS y Frametime detiene la captura.
+
+CPU Y GPU
+
+Para ver °C y W de la CPU, abre HWiNFO con Shared Memory Support activo
+o inicia LibreHardwareMonitor u OpenHardwareMonitor. Rustimeter detecta los
+proveedores por ese orden. No hace falta activar el servidor web. Sin un
+proveedor externo verás la carga y, si Windows la publica, la frecuencia.
+
+La GPU se lee mediante NVML del controlador NVIDIA. El propio visor no
+instala controladores. Los guiones indican datos que no están disponibles.
+
+EJEMPLOS EN POWERSHELL
+
+.\rustimeter.exe --settings
+.\rustimeter.exe --no-fps
+.\rustimeter.exe --demo --layout Vibrant --theme Amethyst
+.\rustimeter.exe --report informe.txt --snapshot captura.png
+
+El modo DEMO muestra valores simulados. Solo se generan informes y
+capturas al pedirlos. Los archivos de destino existentes se sustituyen.
+
+Código bajo licencia MIT. Consulta LICENSE y THIRD-PARTY-NOTICES.txt.
+
+https://github.com/Nigiriidesalmon/Rustimeter

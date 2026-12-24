@@ -19,7 +19,7 @@ jobs:
       - name: Check window and rendering
         shell: pwsh
         run: |
-          $exe = ".\target\$env:CARGO_BUILD_TARGET\release\ferrite-hud.exe"
+          $exe = ".\target\$env:CARGO_BUILD_TARGET\release\rustimeter.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Window smoke test failed" }
           $p = Start-Process -FilePath $exe -ArgumentList '--demo','--layout','Vibrant','--snapshot','preview.png' -WindowStyle Hidden -Wait -PassThru
