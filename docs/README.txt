@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.3.0    /    Windows x64 · MSVC
+RUSTIMETER    /    0.4.0    /    Windows x64 · MSVC
 
 For Spanish instructions, see LEEME.txt.
 
@@ -53,3 +53,9 @@ on request and replace any existing file at the specified path.
 MIT license. See LICENSE and THIRD-PARTY-NOTICES.txt.
 
 https://github.com/Nigiriidesalmon/Rustimeter
+
+Windows startup and system tray
+
+Extract the ZIP to a permanent folder and enable Settings → Start with Windows. Rustimeter opens when you sign in, without requesting elevation. Clear the checkbox before removing the app. If you move the executable, enable startup again from the new location.
+
+Look for the pulse icon near the clock or under the hidden icons arrow. Click it to open Settings. Right-click it to toggle click-through or choose Exit Rustimeter. Exiting saves preferences and keeps your startup choice.

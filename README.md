@@ -50,6 +50,12 @@
 4. En la parte superior de **Ajustes**, elige **Español** o **English**. Rustimeter aplica y guarda el idioma al instante.
 5. Pulsa **Ctrl + Alt + F8** para activar o desactivar **Dejar pasar clics**. Para cambiar la combinación, pulsa el botón con el lápiz en **Atajo de clics** y presiona las teclas nuevas. **Esc** cancela la edición y **Restablecer** recupera el atajo original.
 
+## Inicio con Windows y bandeja del sistema
+
+Guarda la carpeta extraída en una ubicación estable y activa **Ajustes → Iniciar con Windows**. Rustimeter abre el HUD al iniciar sesión con tu usuario, sin solicitar elevación automática. Para desactivarlo, desmarca la casilla antes de eliminar el programa. Si mueves el ejecutable, vuelve a activar la opción desde la nueva ubicación.
+
+El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos. Un clic abre Ajustes. Con el botón derecho puedes cambiar el paso de clics o elegir **Salir de Rustimeter**. Salir guarda las preferencias y mantiene el inicio automático que hayas elegido.
+
 ## Qué puedes medir
 
 | Métrica | Fuente y requisitos |

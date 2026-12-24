@@ -50,6 +50,12 @@
 4. Choose the visible modules, a layout, one of six themes and a refresh interval of 250, 500 or 1000 ms.
 5. Press **Ctrl + Alt + F8** to toggle click-through. To change it, select the pencil next to **Click-through key** in Settings and press your new shortcut. **Esc** cancels editing and **Reset** restores the default.
 
+## Windows startup and system tray
+
+Extract the ZIP to a permanent folder and enable **Settings → Start with Windows**. Rustimeter opens when you sign in, without requesting elevation. Clear the checkbox before removing the app. If you move the executable, enable startup again from the new location.
+
+Look for the pulse icon near the clock or under the hidden icons arrow. Click it to open Settings. Right-click it to toggle click-through or choose **Exit Rustimeter**. Exiting saves preferences and keeps your startup choice.
+
 ## Available metrics
 
 | Metric | Source and requirements |

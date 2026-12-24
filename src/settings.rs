@@ -8,7 +8,7 @@ use crate::{
     sensors::Provider,
 };
 pub const WIDTH: f32 = 494.;
-pub const HEIGHT: f32 = 710.;
+pub const HEIGHT: f32 = 748.;
 const START: f32 = 161.;
 const END: f32 = 401.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +27,7 @@ pub enum Action {
     Retry,
     Compact,
     Through,
+    Startup,
     Done,
     Exit,
     Info,
@@ -110,9 +111,10 @@ fn controls(hud: &Hud) -> Vec<Control> {
     }
     add(Shortcut, 155., 599., 205., 32.);
     add(ResetShortcut, 367., 599., 104., 32.);
-    add(Info, 22., 673., 121., 35.);
-    add(Exit, 155., 673., 130., 35.);
-    add(Done, 353., 673., 118., 35.);
+    add(Startup, 23., 662., 445., 30.);
+    add(Info, 22., 711., 121., 35.);
+    add(Exit, 155., 711., 130., 35.);
+    add(Done, 353., 711., 118., 35.);
     list
 }
 pub fn hit(h: &Hud, x: f32, y: f32) -> Option<Action> {
@@ -168,7 +170,7 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
     section(64., lang.text("ESTILO", "LAYOUT"));
     section(134., lang.text("PALETA", "THEME"));
     section(356., lang.text("MÓDULOS VISIBLES", "VISIBLE MODULES"));
-    for y in [216., 409., 646.] {
+    for y in [216., 409., 684.] {
         c.line(&[(23., y), (470., y)], 1., p.track);
     }
     c.text(
@@ -497,6 +499,26 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
                 cfg.capture,
                 lang.text("Captura de FPS · ETW", "FPS capture · ETW"),
             ),
+            Startup => {
+                use crate::startup::State;
+                check(
+                    h.startup == State::On,
+                    lang.text("Iniciar con Windows", "Start with Windows"),
+                );
+                let note = match h.startup {
+                    State::Moved => {
+                        lang.text("Actualizar ruta del programa", "Update executable path")
+                    }
+                    State::Unavailable => {
+                        lang.text("Revisar carpeta de Inicio", "Check Startup folder")
+                    }
+                    _ => lang.text(
+                        "Al iniciar sesión · solo tu usuario",
+                        "At sign-in · current user only",
+                    ),
+                };
+                c.text(251., y, 12., false, p.dim, note);
+            }
             Through => check(
                 cfg.click_through,
                 lang.text("Dejar pasar clics", "Click-through"),
@@ -573,6 +595,8 @@ mod tests {
             next(&h, Some(Action::Shortcut), false),
             Action::ResetShortcut
         );
+        assert_eq!(hit(&h, 45., 662.), Some(Action::Startup));
+        assert_eq!(hit(&h, 180., 711.), Some(Action::Exit));
         assert!(hit(&h, 310., 446.).is_none());
         h.fps_error = Some(5);
         assert_eq!(hit(&h, 310., 446.), Some(Action::Admin));

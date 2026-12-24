@@ -14,6 +14,12 @@ Extrae el paquete portátil y abre `rustimeter.exe`. No necesitas instalar Rust.
 - **Dejar pasar clics** permite interactuar con la aplicación que queda debajo del HUD. El panel de Ajustes sigue respondiendo al ratón.
 - **Diagnóstico** muestra las lecturas, la fuente de sensores y los proveedores de eventos disponibles. **Cerrar HUD** finaliza la aplicación.
 
+## Inicio con Windows y bandeja del sistema
+
+Guarda la carpeta extraída en una ubicación estable y activa **Ajustes → Iniciar con Windows**. Rustimeter abre el HUD al iniciar sesión con tu usuario, sin solicitar elevación automática. Para desactivarlo, desmarca la casilla antes de eliminar el programa. Si mueves el ejecutable, vuelve a activar la opción desde la nueva ubicación.
+
+El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos. Un clic abre Ajustes. Con el botón derecho puedes cambiar el paso de clics o elegir **Salir de Rustimeter**. Salir guarda las preferencias y mantiene el inicio automático que hayas elegido.
+
 ## Idioma y atajo de clics
 
 En la parte superior de **Ajustes** puedes elegir **Español** o **English**. También puedes iniciar el visor con `rustimeter.exe --lang en --settings` o `--lang es`.

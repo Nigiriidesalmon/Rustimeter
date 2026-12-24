@@ -13,6 +13,8 @@ mod palette;
 mod sensors;
 mod settings;
 mod shortcut;
+mod startup;
+mod tray;
 mod window;
 
 use config::{Config, Language, Layout, Theme};
@@ -252,6 +254,9 @@ fn run() -> Result<(), String> {
         };
         let surface = canvas::Canvas::new(w, h, opts.cfg.zoom(), opts.cfg.language)?;
         if opts.settings {
+            if !opts.demo {
+                hud.startup = startup::access(None);
+            }
             settings::paint(&surface, &hud, None, None, false);
         } else {
             hud.paint(&surface);

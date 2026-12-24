@@ -21,6 +21,7 @@ pub enum Hit {
 pub struct Hud {
     pub config: Config,
     pub demo: bool,
+    pub startup: crate::startup::State,
     pub sample: Sample,
     pub hover: Hit,
     pub fps_error: Option<u32>,
@@ -38,6 +39,7 @@ impl Hud {
         let mut h = Self {
             config,
             demo,
+            startup: Default::default(),
             sample: Sample::default(),
             hover: Hit::Drag,
             fps_error: None,

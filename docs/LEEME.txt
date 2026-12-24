@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.3.0    /    Windows x64 · MSVC
+RUSTIMETER    /    0.4.0    /    Windows x64 · MSVC
 
 Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
 For the English guide, see README.txt.
@@ -58,3 +58,9 @@ capturas al pedirlos. Los archivos de destino existentes se sustituyen.
 Código bajo licencia MIT. Consulta LICENSE y THIRD-PARTY-NOTICES.txt.
 
 https://github.com/Nigiriidesalmon/Rustimeter
+
+Inicio con Windows y bandeja del sistema
+
+Guarda la carpeta extraída en una ubicación estable y activa Ajustes → Iniciar con Windows. Rustimeter abre el HUD al iniciar sesión con tu usuario, sin solicitar elevación automática. Para desactivarlo, desmarca la casilla antes de eliminar el programa. Si mueves el ejecutable, vuelve a activar la opción desde la nueva ubicación.
+
+El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos. Un clic abre Ajustes. Con el botón derecho puedes cambiar el paso de clics o elegir Salir de Rustimeter. Salir guarda las preferencias y mantiene el inicio automático que hayas elegido.

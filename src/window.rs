@@ -9,6 +9,7 @@ use crate::{
     metrics::{Monitor, Sample},
     settings::{self, Action},
     shortcut::{Binding, Shortcut},
+    startup, tray,
 };
 use std::{
     os::windows::ffi::OsStrExt,
@@ -55,7 +56,18 @@ pub fn error(s: &str) {
 }
 unsafe extern "system" fn procedure(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if tray::taskbar_created(msg) && GetWindow(h, GW_OWNER).is_null() {
+            PostMessageW(h, tray::RESTORE, 0, 0);
+            return 0;
+        }
         match msg {
+            // Shell callbacks can also arrive synchronously or in a modal loop.
+            tray::CALLBACK => {
+                if matches!(lp as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU) {
+                    PostMessageW(h, tray::EVENT, wp, lp);
+                }
+                0
+            }
             WM_CLOSE => {
                 let owner = GetWindow(h, GW_OWNER);
                 if owner.is_null() {
@@ -322,6 +334,7 @@ struct Window {
     persistent: bool,
     locked: bool,
     binding: Binding,
+    tray: Option<tray::Tray>,
     exit: bool,
 }
 impl Window {
@@ -347,6 +360,7 @@ impl Window {
             persistent: !opts.demo && !opts.smoke,
             locked: false,
             binding: Binding::default(),
+            tray: None,
             exit: false,
         };
         app.update_title();
@@ -394,6 +408,9 @@ impl Window {
         false
     }
     fn open(&mut self) -> Result<(), String> {
+        if self.persistent {
+            self.hud.startup = startup::access(None);
+        }
         self.panel.align(self.h, self.hud.config.language)?;
         self.panel.open = true;
         self.panel.recording = false;
@@ -566,6 +583,28 @@ impl Window {
         self.panel.recording = false;
         let before = self.hud.config;
         match action {
+            Action::Startup => {
+                let enable = self.hud.startup != startup::State::On;
+                if !self.persistent {
+                    self.hud.startup = if enable {
+                        startup::State::On
+                    } else {
+                        startup::State::Off
+                    };
+                } else {
+                    self.hud.startup = startup::access(Some(enable));
+                    if self.hud.startup == startup::State::Unavailable
+                        || (self.hud.startup == startup::State::On) != enable
+                    {
+                        self.hud.startup = startup::access(None);
+                        self.panel.notice = Some(before.language.text(
+                            "No se pudo cambiar el inicio. Revisa Rustimeter.lnk en shell:startup.",
+                            "Could not change startup. Check Rustimeter.lnk in shell:startup.",
+                        ));
+                    }
+                }
+                return Ok(());
+            }
             Action::Shortcut => {
                 self.panel.recording = true;
                 unsafe {
@@ -812,6 +851,9 @@ impl Window {
         unsafe {
             ShowWindow(self.h, SW_SHOWNOACTIVATE);
         }
+        if self.persistent {
+            self.tray = tray::Tray::new(self.h);
+        }
         if opts.settings {
             self.open()?;
         }
@@ -835,6 +877,30 @@ impl Window {
                 )
             };
             match m.message {
+                tray::EVENT => {
+                    let action = self.tray.as_ref().and_then(|icon| {
+                        icon.action(m.lParam as u32, self.hud.config.language, self.locked)
+                    });
+                    self.receive();
+                    match action {
+                        Some(tray::Action::Open) => self.open()?,
+                        Some(tray::Action::Through) => self.apply(Action::Through, 0.)?,
+                        Some(tray::Action::Exit) => break,
+                        None => continue,
+                    }
+                }
+                tray::RESTORE => {
+                    if let Some(icon) = &mut self.tray {
+                        icon.restore();
+                    }
+                    continue;
+                }
+                WM_TIMER if m.wParam == tray::RETRY => {
+                    if let Some(icon) = &mut self.tray {
+                        icon.retry();
+                    }
+                    continue;
+                }
                 FINISH => break,
                 DISMISS => self.hide(),
                 SAMPLE => {
@@ -892,6 +958,7 @@ impl Window {
 }
 impl Drop for Window {
     fn drop(&mut self) {
+        self.tray.take();
         self.poller.take();
         self.capture.take();
         self.binding.clear(self.h);

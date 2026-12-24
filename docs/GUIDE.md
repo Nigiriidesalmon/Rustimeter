@@ -11,6 +11,12 @@ Extract the Windows x64 ZIP and run `rustimeter.exe`. The portable build is unsi
 - The arrows hide the header. Right-click still opens Settings, even if you hide all the modules.
 - Move the Settings window by its title. Use **Done**, **Esc** or the close icon to dismiss it. **Close HUD** exits Rustimeter. **Diagnostics** shows the current readings and providers.
 
+## Windows startup and system tray
+
+Extract the ZIP to a permanent folder and enable **Settings → Start with Windows**. Rustimeter opens when you sign in, without requesting elevation. Clear the checkbox before removing the app. If you move the executable, enable startup again from the new location.
+
+Look for the pulse icon near the clock or under the hidden icons arrow. Click it to open Settings. Right-click it to toggle click-through or choose **Exit Rustimeter**. Exiting saves preferences and keeps your startup choice.
+
 ## Click-through shortcut
 
 Press **Ctrl + Alt + F8** to let clicks reach the app underneath the HUD. Press it again to interact with the HUD. The Settings window stays interactive.
