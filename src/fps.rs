@@ -1,6 +1,7 @@
 //! Foreground Present telemetry. DXGI and D3D9 are tracked per swap chain.
 //! Kernel Present is a separate fallback for other paths, including Vulkan.
 use std::{
+    cell::Cell,
     collections::{HashMap, VecDeque},
     ptr::{null, null_mut},
     sync::{Arc, Mutex},
@@ -51,6 +52,7 @@ pub struct Stats {
 struct Stream {
     last: i64,
     samples: VecDeque<(i64, i64)>,
+    deltas: Vec<i64>,
 }
 impl Stream {
     fn push(&mut self, now: i64) {
@@ -73,7 +75,7 @@ impl Stream {
             self.samples.pop_front();
         }
     }
-    fn stats(&self, source: Source) -> Option<Stats> {
+    fn stats(&mut self, source: Source) -> Option<Stats> {
         let (sum, n) = self
             .samples
             .iter()
@@ -85,7 +87,9 @@ impl Stream {
         }
         let ms = sum as f32 / (n as f32 * 10000.);
         let low = if self.samples.len() >= 100 {
-            let mut deltas: Vec<_> = self.samples.iter().map(|&(_, d)| d).collect();
+            let deltas = &mut self.deltas;
+            deltas.clear();
+            deltas.extend(self.samples.iter().map(|&(_, d)| d));
             let count = deltas.len().div_ceil(100);
             deltas.select_nth_unstable_by(count - 1, |a, b| b.cmp(a));
             Some((SECOND * count as i64) as f32 / deltas[..count].iter().sum::<i64>() as f32)
@@ -128,7 +132,7 @@ impl Frames {
         }
         self.streams.entry(chain).or_default().push(now);
     }
-    fn best(&self) -> Option<Stats> {
+    fn best(&mut self) -> Option<Stats> {
         if self.updated?.elapsed() > Duration::from_secs(2) {
             return None;
         }
@@ -136,7 +140,7 @@ impl Frames {
         // Do not add a kernel event to a DXGI frame or combine swap chains.
         let ((src, _), stream) = self
             .streams
-            .iter()
+            .iter_mut()
             .filter(|(_, s)| last - s.last < SECOND / 2 && s.samples.len() >= 2)
             .max_by_key(|((src, _), s)| {
                 (
@@ -150,6 +154,28 @@ impl Frames {
             })?;
         stream.stats(*src)
     }
+}
+
+const FOREGROUND_TTL: Duration = Duration::from_millis(16);
+thread_local! {
+    // Each ProcessTrace consumer has a dedicated thread. Keep the fast path
+    // independent of the shared frame lock and of the ETW payload lifetime.
+    static FOREGROUND: Cell<Option<(Instant, u32)>> = const { Cell::new(None) };
+}
+
+fn cached_pid(
+    cache: &Cell<Option<(Instant, u32)>>,
+    now: Instant,
+    query: impl FnOnce() -> u32,
+) -> u32 {
+    if let Some((checked, pid)) = cache.get() {
+        if now.duration_since(checked) < FOREGROUND_TTL {
+            return pid;
+        }
+    }
+    let pid = query();
+    cache.set(Some((now, pid)));
+    pid
 }
 
 fn foreground() -> u32 {
@@ -201,7 +227,7 @@ unsafe extern "system" fn on_event(ptr: *mut EVENT_RECORD) {
     let Some((source, chain)) = decode(&h.ProviderId, h.EventDescriptor.Id, payload) else {
         return;
     };
-    if h.ProcessId != foreground() {
+    if h.ProcessId != FOREGROUND.with(|cache| cached_pid(cache, Instant::now(), foreground)) {
         return;
     }
     // The consumer retains its Arc until ProcessTrace returns.
@@ -344,7 +370,7 @@ impl Capture {
     }
     pub fn sample(&self) -> Option<Stats> {
         let pid = foreground();
-        let frames = self.frames.lock().ok()?;
+        let mut frames = self.frames.lock().ok()?;
         if frames.pid != pid {
             return None;
         }
@@ -412,8 +438,27 @@ mod tests {
         assert_eq!(result.recent_ms[31], 40.);
         assert_eq!(result.recent_ms[30], 10.);
         assert!(result.fps < 100. && result.fps > 90.);
+        let buffer = s.deltas.as_ptr();
+        assert_eq!(s.stats(Source::Dxgi).unwrap().low, Some(25.));
+        assert_eq!(s.deltas.as_ptr(), buffer);
         s.push(40000000);
         assert!(s.stats(Source::Dxgi).is_none());
+    }
+    #[test]
+    fn foreground_queries_are_bounded_and_refresh_after_focus_changes() {
+        let cache = Cell::new(None);
+        let start = Instant::now();
+        assert_eq!(cached_pid(&cache, start, || 42), 42);
+        for ms in 0..16 {
+            assert_eq!(
+                cached_pid(&cache, start + Duration::from_millis(ms), || panic!(
+                    "extra query"
+                )),
+                42
+            );
+        }
+        assert_eq!(cached_pid(&cache, start + FOREGROUND_TTL, || 0), 0);
+        assert_eq!(cached_pid(&cache, start + FOREGROUND_TTL * 2, || 73), 73);
     }
     #[test]
     fn isolates_foreground_and_swap_chains() {

@@ -224,8 +224,18 @@ impl Config {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::File::create_new(&tmp)?;
+        // Reserve a sibling atomically. A crashed writer may have left its
+        // file behind, and Windows can reuse its process ID.
+        let pid = std::process::id();
+        let mut attempt = 0;
+        let (tmp, mut file) = loop {
+            let tmp = path.with_extension(format!("{pid}.{attempt}.tmp"));
+            match fs::File::create_new(&tmp) {
+                Ok(file) => break (tmp, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 127 => attempt += 1,
+                Err(e) => return Err(e),
+            }
+        };
         let result = (|| {
             file.write_all(&serde_json::to_vec_pretty(self)?)?;
             file.sync_all()?;
@@ -297,6 +307,25 @@ mod tests {
             assert_eq!(config.shortcut, Shortcut::default());
             assert_eq!(config.language, Language::Es);
         }
+    }
+    #[test]
+    fn stale_temporaries_are_never_overwritten() {
+        let pid = std::process::id();
+        let path = std::env::temp_dir().join(format!("rustimeter-collision-{pid}.json"));
+        let stale = path.with_extension(format!("{pid}.0.tmp"));
+        fs::File::create_new(&stale)
+            .unwrap()
+            .write_all(b"previous writer")
+            .unwrap();
+        let cfg = Config {
+            opacity: 42,
+            ..Config::default()
+        };
+        cfg.save(&path).unwrap();
+        assert_eq!(Config::load(&path), cfg);
+        assert_eq!(fs::read(&stale).unwrap(), b"previous writer");
+        fs::remove_file(stale).unwrap();
+        fs::remove_file(path).unwrap();
     }
     #[test]
     fn persistence_and_range_checks() {

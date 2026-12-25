@@ -7,8 +7,9 @@ portable build is unsigned. You can run it without installing Rust.
 
 SETTINGS
 
-Right-click the HUD or select the three dots. Choose English at the top
-of Ajustes, or start with rustimeter.exe --lang en --settings.
+Right-click the HUD or select the three dots.
+Choose English at the top of Settings, or start with
+rustimeter.exe --lang en --settings.
 
 Drag the header or metric labels to move the HUD. Use the arrows to
 hide the header. Right-click the HUD to open Settings again.

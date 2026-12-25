@@ -51,23 +51,42 @@ fn parse(body: &str) -> Option<Sensors> {
         if let Some(children) = node["Children"].as_array() {
             stack.extend(children);
         }
-        let id = node["SensorId"].as_str().unwrap_or("").to_ascii_lowercase();
-        if !["/amdcpu/0/", "/intelcpu/0/", "/cpu/0/"]
-            .iter()
-            .any(|s| id.starts_with(s))
-        {
-            continue;
-        }
-        let name = node["Text"].as_str().unwrap_or("").to_ascii_lowercase();
-        let text = node["Value"].as_str().unwrap_or("").replace(',', ".");
-        let Some(v) = text
-            .split_whitespace()
-            .next()
-            .and_then(|s| s.parse::<f32>().ok())
-        else {
+        let Some(id) = node["SensorId"].as_str() else {
             continue;
         };
-        if id.contains("/temperature/") {
+        if !["/amdcpu/0/", "/intelcpu/0/", "/cpu/0/"].iter().any(|s| {
+            id.as_bytes()
+                .get(..s.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(s.as_bytes()))
+        }) {
+            continue;
+        }
+        let has_kind = |kind: &[u8]| {
+            id.as_bytes()
+                .windows(kind.len())
+                .any(|part| part.eq_ignore_ascii_case(kind))
+        };
+        let temperature = has_kind(b"/temperature/");
+        let power = has_kind(b"/power/");
+        if !temperature && !power {
+            continue;
+        }
+        let text = node["Value"].as_str().unwrap_or("");
+        let Some(number) = text.split_whitespace().next() else {
+            continue;
+        };
+        let normalized;
+        let number = if number.contains(',') {
+            normalized = number.replace(',', ".");
+            normalized.as_str()
+        } else {
+            number
+        };
+        let Ok(v) = number.parse::<f32>() else {
+            continue;
+        };
+        let name = node["Text"].as_str().unwrap_or("").to_ascii_lowercase();
+        if temperature {
             let rank = if name.contains("tctl/tdie") {
                 4
             } else if name.contains("package") || name == "cpu core" {
@@ -92,7 +111,7 @@ fn parse(body: &str) -> Option<Sensors> {
                 t_rank = rank;
             }
         }
-        if id.contains("/power/") && !text.contains("kW") {
+        if power && !text.contains("kW") {
             let rank = if name.contains("package") {
                 3
             } else if name.contains("ppt") {
@@ -154,6 +173,21 @@ mod tests {
             Some(Sensors {
                 temp: Some(46.5),
                 power: Some(58.1)
+            })
+        );
+    }
+    #[test]
+    fn matches_only_primary_cpu_prefixes_without_skipping_descendants() {
+        let data = r#"{"SensorId":"/IntelCPU/1/temperature/0","Text":"CPU Package","Value":"95,1 °C","Children":[
+        {"SensorId":"/AMDCPU/0/Temperature/1","Text":"Core Max","Value":"42,5 °C"},
+        {"SensorId":"/Cpu/0/POWER/3","Text":"CPU Package","Value":"55.5 W"},
+        {"SensorId":"/cpu/00/temperature/0","Text":"CPU Package","Value":"88,5 °C"},
+        {"SensorId":"/gpu/😀","Text":"CPU Package","Value":"90 W"}]}"#;
+        assert_eq!(
+            parse(data),
+            Some(Sensors {
+                temp: Some(42.5),
+                power: Some(55.5)
             })
         );
     }

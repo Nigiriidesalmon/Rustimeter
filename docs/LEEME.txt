@@ -47,9 +47,9 @@ instala controladores. Los guiones indican datos que no están disponibles.
 
 EJEMPLOS EN POWERSHELL
 
-.\rustimeter.exe --settings
+.\rustimeter.exe --lang es --settings
 .\rustimeter.exe --no-fps
-.\rustimeter.exe --demo --layout Vibrant --theme Amethyst
+.\rustimeter.exe --demo --lang es --layout Vibrant --theme Amethyst
 .\rustimeter.exe --report informe.txt --snapshot captura.png
 
 El modo DEMO muestra valores simulados. Solo se generan informes y
