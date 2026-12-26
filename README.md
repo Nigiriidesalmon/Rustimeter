@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" width="96" alt="Rustimeter"></p>
+
 <h1 align="center">Rustimeter</h1>
 
 <p align="center"><strong>Español</strong> · <a href="README.en.md">English</a></p>
@@ -44,6 +46,10 @@
 
 ## Primeros pasos
 
+El instalador `Rustimeter-Setup-vX.Y.Z-win64.exe` instala Rustimeter para tu usuario y conserva tus preferencias. **Buscar actualizaciones** consulta GitHub al iniciar. Puedes desactivarlo en Ajustes. **Actualizar** verifica el SHA-256 y ejecuta el instalador. Para seguir en modo portátil, usa el ZIP.
+
+En Ajustes, pulsa «Elegir métricas» para elegir qué datos muestra cada módulo. Por ejemplo, en CPU deja solo °C y W. «Restablecer métricas» recupera las vistas automáticas. «Buscar ahora» consulta GitHub incluso si desactivas la búsqueda al iniciar.
+
 1. Descarga el archivo que termina en `-win64.zip` desde [Releases](https://github.com/Nigiriidesalmon/Rustimeter/releases/latest), extráelo y abre `rustimeter.exe`. El ejecutable portátil se distribuye sin firma digital. Puedes usarlo sin instalar Rust.
 2. Arrastra la cabecera o las etiquetas para colocar el HUD. En juegos, prueba el modo **ventana sin bordes**. La pantalla completa exclusiva puede ocultarlo.
 3. Haz clic derecho o pulsa **…** para elegir los módulos, el estilo, una de las seis paletas y el intervalo de actualización (250, 500 o 1000 ms).
@@ -62,7 +68,7 @@ El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos
 | --- | --- |
 | FPS, 1% low y tiempo por fotograma | Eventos ETW del proceso en primer plano. El 1% low requiere al menos 100 intervalos. La cobertura de Vulkan depende del controlador. |
 | Carga y frecuencia de CPU | Carga y frecuencia media estimada con los contadores de Windows. Diagnóstico identifica la lectura de respaldo. |
-| Temperatura y potencia de CPU | HWiNFO con memoria compartida, LibreHardwareMonitor u OpenHardwareMonitor. Si los proveedores externos no devuelven datos, Windows puede ofrecer una zona ACPI con nombre de CPU. Su temperatura es orientativa y puede diferir de la del paquete. |
+| Temperatura y potencia de CPU | PawnIO si está instalado y accesible, HWiNFO con memoria compartida, LibreHardwareMonitor u OpenHardwareMonitor. Si los proveedores externos no devuelven datos, Windows puede ofrecer una zona ACPI con nombre de CPU. Su temperatura es orientativa y puede diferir de la del paquete. |
 | Carga, VRAM, temperatura y potencia de GPU | Primera GPU NVIDIA disponible mediante NVML. Las lecturas dependen del modelo y del controlador. |
 | RAM | Memoria física utilizada y total en GiB, según Windows. |
 

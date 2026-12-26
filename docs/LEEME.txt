@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.4.3    /    Windows x64 · MSVC
+RUSTIMETER    /    0.6.2    /    Windows x64 · MSVC
 
 Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
 For the English guide, see README.txt.
@@ -6,7 +6,23 @@ For the English guide, see README.txt.
 Extrae todo el ZIP y abre rustimeter.exe. Es una versión portátil sin
 firma digital. No necesita instalar Rust ni modificar el inicio de Windows.
 
+INSTALACIÓN Y ACTUALIZACIONES
+
+Ejecuta Rustimeter-Setup-vX.Y.Z-win64.exe para instalar en tu cuenta en
+%LOCALAPPDATA%\Programs\Rustimeter. El acceso directo en Inicio es opcional.
+Las actualizaciones conservan tus ajustes. También puedes usar el ZIP portátil.
+
+Buscar actualizaciones viene activado. Rustimeter consulta GitHub por HTTPS
+al arrancar y al activar esta opción. Puedes desactivarla en Ajustes.
+Actualizar descarga el instalador y SHA256SUMS.txt en %TEMP% y comprueba
+el nombre exacto y el SHA-256 antes de ejecutarlo. Abre Rustimeter sin
+permisos de administrador para actualizar. Al terminar se inicia la copia
+instalada. La copia portátil queda intacta. Para seguir en modo portátil,
+descarga el ZIP.
+
 AJUSTES
+
+En Ajustes, pulsa «Elegir métricas» para elegir qué datos muestra cada módulo. Por ejemplo, en CPU deja solo °C y W. «Restablecer métricas» recupera las vistas automáticas. «Buscar ahora» consulta GitHub incluso si desactivas la búsqueda al iniciar.
 
 Pulsa el botón de tres puntos o haz clic derecho en el HUD.
 Arrastra la cabecera o las etiquetas para moverlo. Las flechas ocultan
@@ -37,9 +53,15 @@ código en juegos. Ocultar FPS y Frametime detiene la captura.
 
 CPU Y GPU
 
+Rustimeter intenta leer primero el controlador PawnIO si ya está instalado.
+Si Ajustes muestra «PawnIO · Acceso denegado», pulsa «Reiniciar (Admin)»
+y acepta el aviso de Windows. Espera varias muestras para ver los vatios.
+Diagnóstico muestra el proveedor activo y el estado de PawnIO por separado.
+El visor no instala ni inicia el controlador.
+
 Si los proveedores externos no devuelven datos, Windows puede ofrecer una zona ACPI con nombre de CPU. Su temperatura es orientativa y puede diferir de la del paquete. Se ignoran las zonas genéricas. En Ajustes, «Frecuencia CPU» permite ocultar la frecuencia de respaldo (--no-clock) o volver a mostrarla (--clock).
 
-Para ver °C y W de la CPU, abre HWiNFO con Shared Memory Support activo
+Si PawnIO no está disponible, abre HWiNFO con Shared Memory Support activo
 o inicia LibreHardwareMonitor u OpenHardwareMonitor. Rustimeter detecta los
 proveedores por ese orden. No hace falta activar el servidor web. Sin un
 proveedor externo verás la carga y, si Windows la publica, la frecuencia.

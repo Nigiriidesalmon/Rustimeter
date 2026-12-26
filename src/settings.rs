@@ -8,7 +8,7 @@ use crate::{
     sensors::Provider,
 };
 pub const WIDTH: f32 = 494.;
-pub const HEIGHT: f32 = 748.;
+pub const HEIGHT: f32 = 816.;
 const START: f32 = 161.;
 const END: f32 = 401.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,10 +24,17 @@ pub enum Action {
     Module(Module),
     Capture,
     CpuClock,
+    CpuAdmin,
     Admin,
     Retry,
     Compact,
     Through,
+    EditFields,
+    Field(Module, usize),
+    ResetFields,
+    CheckNow,
+    Updates,
+    Install,
     Startup,
     Done,
     Exit,
@@ -46,11 +53,14 @@ impl Action {
             Self::Opacity => c.opacity = (t * 100.).round() as u8,
             Self::Scale => c.scale = 75 + 5 * (t * 45.).round() as u16,
             Self::Rate(r) => c.refresh_ms = r,
+            Self::Field(m, i) => c.toggle_metric(m, i),
+            Self::ResetFields => c.fields = [0; 5],
             Self::Module(m) => c.modules.flip(m),
             Self::Compact => c.compact = !c.compact,
             Self::Through => c.click_through = !c.click_through,
             Self::Capture => c.capture = !c.capture,
-            Self::CpuClock => c.cpu_clock = !c.cpu_clock,
+            Self::Updates => c.check_updates = !c.check_updates,
+            Self::CpuClock => c.set_clock(!c.clock_enabled()),
             _ => {}
         }
     }
@@ -73,6 +83,23 @@ fn controls(hud: &Hud) -> Vec<Control> {
     let mut list = Vec::with_capacity(32);
     let mut add = |action, x, y, w, h| list.push(Control { action, x, y, w, h });
     add(Done, 445., 30., 30., 30.);
+    if hud.editing_fields {
+        for (row, m) in crate::config::Module::ALL.into_iter().enumerate() {
+            for i in 0..m.metrics().len() {
+                add(
+                    Field(m, i),
+                    31. + i as f32 * 110.,
+                    171. + row as f32 * 117.,
+                    106.,
+                    34.,
+                );
+            }
+        }
+        add(ResetFields, 22., 735., 200., 38.);
+        add(EditFields, 319., 735., 151., 38.);
+        return list;
+    }
+    add(EditFields, 311., 354., 160., 27.);
     add(SetLanguage(Language::Es), 258., 30., 84., 29.);
     add(SetLanguage(Language::En), 348., 30., 84., 29.);
     for (i, l) in crate::config::Layout::ALL.into_iter().enumerate() {
@@ -105,6 +132,9 @@ fn controls(hud: &Hud) -> Vec<Control> {
         add(Capture, 23., 436., 213., 27.);
     }
     add(CpuClock, 318., 497., 152., 26.);
+    if needs_cpu_admin(hud) {
+        add(CpuAdmin, 320., 521., 148., 23.);
+    }
     if let Some(code) = hud.fps_error {
         add(if code == 5 { Admin } else { Retry }, 245., 444., 226., 35.);
     }
@@ -115,10 +145,23 @@ fn controls(hud: &Hud) -> Vec<Control> {
     add(Shortcut, 155., 599., 205., 32.);
     add(ResetShortcut, 367., 599., 104., 32.);
     add(Startup, 23., 662., 445., 30.);
-    add(Info, 22., 711., 121., 35.);
-    add(Exit, 155., 711., 130., 35.);
-    add(Done, 353., 711., 118., 35.);
+    add(Updates, 23., 698., 300., 30.);
+    if !matches!(
+        hud.update,
+        crate::updater::State::Checking | crate::updater::State::Downloading
+    ) {
+        add(CheckNow, 332., 698., 139., 29.);
+    }
+    if matches!(hud.update, crate::updater::State::Available(_)) {
+        add(Install, 251., 731., 220., 28.);
+    }
+    add(Info, 22., 779., 121., 35.);
+    add(Exit, 155., 779., 130., 35.);
+    add(Done, 353., 779., 118., 35.);
     list
+}
+pub fn needs_cpu_admin(h: &Hud) -> bool {
+    !h.demo && h.sample.pawn == crate::sensors::PawnStatus::Open(5) && !h.sample.sensors.valid()
 }
 pub fn hit(h: &Hud, x: f32, y: f32) -> Option<Action> {
     controls(h)
@@ -170,146 +213,202 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
     );
     c.text(148., 31., 11., true, p.dim, "RUSTIMETER");
     let section = |y, s| c.text(23., y, 11., true, p.accent, s);
-    section(64., lang.text("ESTILO", "LAYOUT"));
-    section(134., lang.text("PALETA", "THEME"));
-    section(356., lang.text("MÓDULOS VISIBLES", "VISIBLE MODULES"));
-    for y in [216., 409., 684.] {
-        c.line(&[(23., y), (470., y)], 1., p.track);
-    }
-    c.text(
-        23.,
-        239.,
-        13.,
-        true,
-        p.text,
-        lang.text("Opacidad del fondo", "Background opacity"),
-    );
-    c.text(
-        23.,
-        276.,
-        13.,
-        true,
-        p.text,
-        lang.text("Escala del HUD", "HUD scale"),
-    );
-    c.text(
-        23.,
-        316.,
-        13.,
-        true,
-        p.text,
-        lang.text("Actualización", "Refresh interval"),
-    );
-    c.text(
-        422.,
-        239.,
-        13.,
-        true,
-        p.accent,
-        &format!("{} %", cfg.opacity),
-    );
-    c.text(422., 276., 13., true, p.accent, &format!("{} %", cfg.scale));
-    c.rect(16., 418., 461., 56., 10., p.panel);
-    if h.demo {
+    if h.editing_fields {
+        section(69., lang.text("MÉTRICAS POR MÓDULO", "METRICS BY MODULE"));
         c.text(
-            30.,
-            435.,
+            23.,
+            94.,
+            12.,
+            false,
+            p.dim,
+            lang.text(
+                "Deja una opción marcada. Para ocultar toda la fila, desactiva el módulo.",
+                "Keep one metric selected. To hide a whole row, turn off the module.",
+            ),
+        );
+        for (i, m) in crate::config::Module::ALL.into_iter().enumerate() {
+            let top = 117. + 117. * i as f32;
+            c.rect(20., top, 452., 102., 10., p.panel);
+            c.text(34., top + 22., 14., true, p.accent, m.label());
+            let note = if !cfg.modules.has(m) {
+                lang.text("Oculto", "Hidden")
+            } else if cfg.fields[m as usize] == 0 {
+                lang.text("Automático", "Automatic")
+            } else {
+                lang.text("Personalizado", "Custom")
+            };
+            c.text(365., top + 22., 11., true, p.dim, note);
+            let sub = match m {
+                crate::config::Module::Cpu => lang.text(
+                    "Carga, temperatura, consumo y frecuencia",
+                    "Load, temperature, power and clock",
+                ),
+                crate::config::Module::Gpu => lang.text(
+                    "Carga, temperatura, consumo y memoria de vídeo",
+                    "Load, temperature, power and video memory",
+                ),
+                crate::config::Module::Ram => lang.text(
+                    "Memoria ocupada, porcentaje y capacidad",
+                    "Used memory, percentage and capacity",
+                ),
+                crate::config::Module::Fps => lang.text(
+                    "Fotogramas por segundo y 1% Low",
+                    "Frames per second and 1% low",
+                ),
+                crate::config::Module::Frame => lang.text(
+                    "Tiempo por fotograma y origen de la captura",
+                    "Frame time and capture source",
+                ),
+            };
+            c.text(34., top + 84., 11., false, p.dim, sub);
+        }
+    } else {
+        section(64., lang.text("ESTILO", "LAYOUT"));
+        section(134., lang.text("PALETA", "THEME"));
+        section(356., lang.text("MÓDULOS VISIBLES", "VISIBLE MODULES"));
+        for y in [216., 409., 752.] {
+            c.line(&[(23., y), (470., y)], 1., p.track);
+        }
+        c.text(
+            23.,
+            239.,
             13.,
             true,
             p.text,
-            lang.text("Captura de FPS", "FPS capture"),
+            lang.text("Opacidad del fondo", "Background opacity"),
         );
-    }
-    let status = if h.fps_error == Some(5) {
-        lang.text("ETW · Acceso denegado", "ETW · Access denied")
-            .into()
-    } else if h.fps_error.is_some() {
-        lang.text("ETW · Error de captura", "ETW · Capture failed")
-            .into()
-    } else {
-        h.fps_status()
-    };
-    c.text(30., 457., 12., false, p.dim, &status);
-    c.rect(16., 480., 461., 58., 10., p.panel);
-    let source = h.sample.provider;
-    let active = source != Provider::Windows;
-    c.dot(35., 498., 4., if active { p.accent } else { p.dim });
-    c.text(
-        48.,
-        497.,
-        13.,
-        true,
-        p.text,
-        &format!("CPU · {}", source.name(lang)),
-    );
-    let details = if !active {
-        lang.text(
-            "Abre HWiNFO o LibreHardwareMonitor para ver °C y W.",
-            "Open HWiNFO or LibreHardwareMonitor to see °C and W.",
-        )
-        .into()
-    } else {
-        let t = h
-            .sample
-            .sensors
-            .temp
-            .map_or_else(|| "—".into(), |v| format!("{v:.1} °C"));
-        let w = h
-            .sample
-            .sensors
-            .power
-            .map_or_else(|| "—".into(), |v| format!("{v:.1} W"));
-        format!(
-            "{}   {t}       {}   {w}",
-            lang.text("Temperatura", "Temperature"),
-            lang.text("Potencia", "Power")
-        )
-    };
-    c.text(30., 519., 12., false, p.dim, &details);
-    if h.demo {
         c.text(
             23.,
-            560.,
+            276.,
+            13.,
+            true,
+            p.text,
+            lang.text("Escala del HUD", "HUD scale"),
+        );
+        c.text(
+            23.,
+            316.,
+            13.,
+            true,
+            p.text,
+            lang.text("Actualización", "Refresh interval"),
+        );
+        c.text(
+            422.,
+            239.,
             13.,
             true,
             p.accent,
+            &format!("{} %", cfg.opacity),
+        );
+        c.text(422., 276., 13., true, p.accent, &format!("{} %", cfg.scale));
+        c.rect(16., 418., 461., 56., 10., p.panel);
+        if h.demo {
+            c.text(
+                30.,
+                435.,
+                13.,
+                true,
+                p.text,
+                lang.text("Captura de FPS", "FPS capture"),
+            );
+        }
+        let status = if h.fps_error == Some(5) {
+            lang.text("ETW · Acceso denegado", "ETW · Access denied")
+                .into()
+        } else if h.fps_error.is_some() {
+            lang.text("ETW · Error de captura", "ETW · Capture failed")
+                .into()
+        } else {
+            h.fps_status()
+        };
+        c.text(30., 457., 12., false, p.dim, &status);
+        c.rect(16., 480., 461., 58., 10., p.panel);
+        let source = h.sample.provider;
+        let active = !matches!(source, Provider::Windows | Provider::Fallback(_));
+        c.dot(35., 498., 4., if active { p.accent } else { p.dim });
+        c.text(
+            48.,
+            497.,
+            13.,
+            true,
+            p.text,
+            &format!("CPU · {}", source.name(lang)),
+        );
+        let details = if needs_cpu_admin(h) {
+            lang.text("PawnIO · Acceso denegado (5)", "PawnIO · Access denied (5)")
+                .into()
+        } else if let Provider::Fallback(issue) = source {
+            issue.message(lang)
+        } else if !active {
             lang.text(
-                "DEMO · No se guardan los cambios",
-                "DEMO · Changes are temporary",
-            ),
+                "Abre HWiNFO o LibreHardwareMonitor para ver °C y W.",
+                "Open HWiNFO or LibreHardwareMonitor to see °C and W.",
+            )
+            .into()
+        } else {
+            let t = h
+                .sample
+                .sensors
+                .temp
+                .map_or_else(|| "—".into(), |v| format!("{v:.1} °C"));
+            let w = h
+                .sample
+                .sensors
+                .power
+                .map_or_else(|| "—".into(), |v| format!("{v:.1} W"));
+            format!(
+                "{}   {t}       {}   {w}",
+                lang.text("Temperatura", "Temperature"),
+                lang.text("Potencia", "Power")
+            )
+        };
+        c.text(30., 519., 12., false, p.dim, &details);
+        if h.demo {
+            c.text(
+                23.,
+                560.,
+                13.,
+                true,
+                p.accent,
+                lang.text(
+                    "DEMO · No se guardan los cambios",
+                    "DEMO · Changes are temporary",
+                ),
+            );
+        }
+        c.text(
+            23.,
+            599.,
+            13.,
+            true,
+            p.text,
+            lang.text("Atajo de clics", "Click-through key"),
+        );
+        let hint = if recording {
+            lang.text(
+                "Pulsa la combinación nueva o Esc para cancelar.",
+                "Press the new shortcut or Esc to cancel.",
+            )
+        } else {
+            lang.text(
+                "El atajo activa y desactiva el paso de clics.",
+                "The shortcut toggles click-through on and off.",
+            )
+        };
+        c.text(
+            23.,
+            630.,
+            11.,
+            warning.is_some(),
+            if warning.is_some() || recording {
+                p.accent
+            } else {
+                p.dim
+            },
+            warning.unwrap_or(hint),
         );
     }
-    c.text(
-        23.,
-        599.,
-        13.,
-        true,
-        p.text,
-        lang.text("Atajo de clics", "Click-through key"),
-    );
-    let hint = if recording {
-        lang.text(
-            "Pulsa la combinación nueva o Esc para cancelar.",
-            "Press the new shortcut or Esc to cancel.",
-        )
-    } else {
-        lang.text(
-            "El atajo activa y desactiva el paso de clics.",
-            "The shortcut toggles click-through on and off.",
-        )
-    };
-    c.text(
-        23.,
-        630.,
-        11.,
-        warning.is_some(),
-        if warning.is_some() || recording {
-            p.accent
-        } else {
-            p.dim
-        },
-        warning.unwrap_or(hint),
-    );
     for control in controls(h) {
         let Control {
             action,
@@ -498,7 +597,66 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
                 cfg.capture,
                 lang.text("Captura de FPS · ETW", "FPS capture · ETW"),
             ),
-            CpuClock => check(cfg.cpu_clock, lang.text("Frecuencia CPU", "CPU clock")),
+            CpuClock => check(
+                cfg.clock_enabled(),
+                lang.text("Frecuencia CPU", "CPU clock"),
+            ),
+            Field(m, i) => check(cfg.selection(m) & (1 << i) != 0, m.metrics()[i].label(lang)),
+            EditFields | ResetFields | CheckNow => {
+                let label = match action {
+                    EditFields if h.editing_fields => lang.text("Volver", "Back"),
+                    EditFields => lang.text("Elegir métricas", "Choose metrics"),
+                    ResetFields => lang.text("Restablecer métricas", "Reset metrics"),
+                    _ => lang.text("Buscar ahora", "Check now"),
+                };
+                button(action != ResetFields);
+                c.text(x + 17., y, 12., true, p.accent, label);
+            }
+            Updates => {
+                use crate::updater::State::*;
+                check(
+                    cfg.check_updates,
+                    lang.text(
+                        "Buscar actualizaciones al iniciar",
+                        "Check for updates at startup",
+                    ),
+                );
+                let note = match h.update {
+                    Current => lang.text("Al día", "Up to date"),
+                    Checking => lang.text("Buscando…", "Checking…"),
+                    Downloading => {
+                        lang.text("Descargando y verificando…", "Downloading and verifying…")
+                    }
+                    Failed => lang.text("Error al actualizar", "Update failed"),
+                    Network(code) => {
+                        c.text(26., 731., 12., false, p.dim, &format!("WinHTTP · {code}"));
+                        continue;
+                    }
+                    BadHash => {
+                        lang.text("SHA-256 inválido · cancelado", "Invalid SHA-256 · canceled")
+                    }
+                    Elevated => lang.text(
+                        "Abre sin Admin para actualizar",
+                        "Run without admin to update",
+                    ),
+                    Idle => concat!("Rustimeter v", env!("CARGO_PKG_VERSION")),
+                    Available(_) => lang.text("Nueva versión disponible", "New version available"),
+                };
+                c.text(26., 731., 12., false, p.dim, note);
+            }
+            Install => {
+                if let crate::updater::State::Available(tag) = &h.update {
+                    button(true);
+                    c.text(
+                        x + 12.,
+                        y,
+                        12.,
+                        true,
+                        p.accent,
+                        &format!("{} {tag}", lang.text("Actualizar", "Update")),
+                    );
+                }
+            }
             Startup => {
                 use crate::startup::State;
                 check(
@@ -545,6 +703,17 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
                     },
                 );
                 c.text(x + 43., y, 13., true, p.bg, lang.text("Listo", "Done"));
+            }
+            CpuAdmin => {
+                button(true);
+                c.text(
+                    x + 12.,
+                    y,
+                    12.,
+                    true,
+                    p.accent,
+                    lang.text("Reiniciar (Admin)", "Restart as admin"),
+                );
             }
             Admin | Retry | Info | Exit => {
                 let (title, left) = match action {
@@ -595,14 +764,27 @@ mod tests {
             next(&h, Some(Action::Shortcut), false),
             Action::ResetShortcut
         );
+        assert_eq!(hit(&h, 45., 698.), Some(Action::Updates));
+        assert_eq!(hit(&h, 300., 698.), Some(Action::Updates));
+        h.update = crate::updater::State::Available("v1.0.0".into());
+        assert_eq!(hit(&h, 300., 731.), Some(Action::Install));
+        assert_eq!(hit(&h, 350., 698.), Some(Action::CheckNow));
+        h.update = crate::updater::State::Checking;
+        assert_eq!(hit(&h, 350., 698.), None);
+        h.editing_fields = true;
+        assert_eq!(hit(&h, 45., 288.), Some(Action::Field(Module::Cpu, 0)));
+        assert_eq!(hit(&h, 355., 735.), Some(Action::EditFields));
+        h.editing_fields = false;
         assert_eq!(hit(&h, 45., 662.), Some(Action::Startup));
-        assert_eq!(hit(&h, 180., 711.), Some(Action::Exit));
+        assert_eq!(hit(&h, 180., 779.), Some(Action::Exit));
         assert_eq!(hit(&h, 340., 497.), Some(Action::CpuClock));
         Action::CpuClock.change(&mut h.config, 0.);
         assert!(!h.config.cpu_clock);
         assert!(hit(&h, 310., 446.).is_none());
         h.fps_error = Some(5);
         assert_eq!(hit(&h, 310., 446.), Some(Action::Admin));
+        h.sample.pawn = crate::sensors::PawnStatus::Open(5);
+        assert_eq!(hit(&h, 340., 521.), Some(Action::CpuAdmin));
         assert_eq!(hit(&h, 185., 99.), Some(Action::Layout(Layout::Minimal)));
         Action::Opacity.change(&mut h.config, 10.);
         assert_eq!(h.config.opacity, 0);

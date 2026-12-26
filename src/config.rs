@@ -142,6 +142,97 @@ impl Language {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Metric {
+    Rate,
+    Low,
+    Usage,
+    Temp,
+    Power,
+    Clock,
+    Vram,
+    Used,
+    Total,
+    Time,
+    Source,
+}
+impl Metric {
+    pub fn label(self, l: Language) -> &'static str {
+        match self {
+            Self::Rate => "FPS",
+            Self::Low => "1% Low",
+            Self::Usage => l.text("Uso", "Usage"),
+            Self::Temp => "°C",
+            Self::Power => "W",
+            Self::Clock => "GHz",
+            Self::Vram => "VRAM",
+            Self::Used => l.text("Usada", "Used"),
+            Self::Total => "Total",
+            Self::Time => "ms",
+            Self::Source => l.text("Origen", "Source"),
+        }
+    }
+}
+impl Module {
+    pub fn metrics(self) -> &'static [Metric] {
+        use Metric::*;
+        match self {
+            Self::Cpu => &[Usage, Temp, Power, Clock],
+            Self::Gpu => &[Usage, Temp, Power, Vram],
+            Self::Fps => &[Rate, Low],
+            Self::Ram => &[Used, Usage, Total],
+            Self::Frame => &[Time, Source],
+        }
+    }
+}
+// Zero keeps the original automatic layout. A custom selection follows the
+// module across layouts. Bit positions correspond to Module::metrics().
+impl Config {
+    pub fn clock_enabled(self) -> bool {
+        if self.fields[Module::Cpu as usize] == 0 {
+            self.cpu_clock
+        } else {
+            self.selected(Module::Cpu).any(|f| f == Metric::Clock)
+        }
+    }
+    pub fn set_clock(&mut self, enabled: bool) {
+        if self.fields[Module::Cpu as usize] != 0 && self.clock_enabled() != enabled {
+            self.toggle_metric(Module::Cpu, 3);
+        }
+        self.cpu_clock = enabled;
+    }
+    pub fn selection(self, m: Module) -> u8 {
+        let mask = self.fields[m as usize] & ((1 << m.metrics().len()) - 1);
+        if mask != 0 {
+            return mask;
+        }
+        match (m, self.layout) {
+            (Module::Cpu, _) => 7,
+            (Module::Gpu, Layout::Minimal) => 3,
+            (Module::Ram, Layout::Minimal) => 1,
+            (Module::Frame, Layout::Cards | Layout::Minimal) => 1,
+            _ => (1 << m.metrics().len()) - 1,
+        }
+    }
+    pub fn selected(self, m: Module) -> impl Iterator<Item = Metric> {
+        let mask = self.selection(m);
+        m.metrics()
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(move |(i, f)| (mask & (1 << i) != 0).then_some(f))
+    }
+    pub fn toggle_metric(&mut self, m: Module, index: usize) {
+        if index >= m.metrics().len() {
+            return;
+        }
+        let next = self.selection(m) ^ (1 << index);
+        if next != 0 {
+            self.fields[m as usize] = next;
+        }
+    }
+}
+
 pub const RATES: [u32; 3] = [250, 500, 1000];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -152,6 +243,7 @@ pub struct Config {
     pub scale: u16,
     pub refresh_ms: u32,
     pub modules: Modules,
+    pub fields: [u8; 5],
     pub compact: bool,
     pub click_through: bool,
     pub shortcut: Shortcut,
@@ -159,6 +251,7 @@ pub struct Config {
     pub position: Option<[i32; 2]>,
     pub capture: bool,
     pub cpu_clock: bool,
+    pub check_updates: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -169,6 +262,7 @@ impl Default for Config {
             scale: 100,
             refresh_ms: 500,
             modules: Modules::default(),
+            fields: [0; 5],
             compact: false,
             click_through: false,
             shortcut: Shortcut::default(),
@@ -176,6 +270,7 @@ impl Default for Config {
             position: None,
             capture: true,
             cpu_clock: true,
+            check_updates: true,
         }
     }
 }
@@ -309,6 +404,7 @@ mod tests {
             assert_eq!(config.shortcut, Shortcut::default());
             assert_eq!(config.language, Language::Es);
             assert!(config.cpu_clock);
+            assert!(config.check_updates);
         }
     }
     #[test]
@@ -331,6 +427,26 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
     #[test]
+    fn custom_fields_keep_at_least_one_and_follow_layout() {
+        let mut c = Config::default();
+        c.toggle_metric(Module::Cpu, 0);
+        assert_eq!(
+            c.selected(Module::Cpu).collect::<Vec<_>>(),
+            [Metric::Temp, Metric::Power]
+        );
+        c.layout = Layout::Minimal;
+        assert_eq!(c.selection(Module::Cpu), 6);
+        c.toggle_metric(Module::Cpu, 2);
+        c.toggle_metric(Module::Cpu, 1);
+        assert_eq!(c.selection(Module::Cpu), 2);
+        assert_eq!(c.selection(Module::Gpu), 3);
+        assert!(!c.clock_enabled());
+        c.set_clock(true);
+        assert!(c.clock_enabled());
+        c.set_clock(false);
+        assert_eq!(c.selection(Module::Cpu), 2);
+    }
+    #[test]
     fn persistence_and_range_checks() {
         let path =
             std::env::temp_dir().join(format!("rustimeter-test-{}.json", std::process::id()));
@@ -339,6 +455,8 @@ mod tests {
             theme: Theme::Amber,
             position: Some([-200, 30]),
             opacity: 0,
+            check_updates: false,
+            fields: [1, 6, 3, 1, 1],
             scale: 150,
             click_through: true,
             language: Language::En,

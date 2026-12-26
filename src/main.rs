@@ -15,6 +15,7 @@ mod settings;
 mod shortcut;
 mod startup;
 mod tray;
+mod updater;
 mod window;
 
 use config::{Config, Language, Layout, Theme};
@@ -125,8 +126,8 @@ impl Options {
                     }
                 }
                 Some("--no-fps") => opts.cfg.capture = false,
-                Some("--clock") => opts.cfg.cpu_clock = true,
-                Some("--no-clock") => opts.cfg.cpu_clock = false,
+                Some("--clock") => opts.cfg.set_clock(true),
+                Some("--no-clock") => opts.cfg.set_clock(false),
                 Some("--lhm") => {
                     opts.port = Some(
                         args.next()
@@ -272,8 +273,15 @@ fn diagnosis(h: &Hud) -> String {
         memory(s.gpu.memory),
         memory(s.ram),
         lang.text("Sensores CPU", "CPU sensors"),
-        s.provider.name(lang),
-        frames,
+        match s.provider {
+            sensors::Provider::Fallback(issue) => format!("Windows · {}", issue.message(lang)),
+            other => other.name(lang).into(),
+        },
+        if s.pawn == sensors::PawnStatus::Pending {
+            frames
+        } else {
+            format!("PawnIO · {}\n{frames}", s.pawn.label(lang))
+        },
         lang.text("Proveedores ETW", "ETW providers"),
         if sources.is_empty() { "—" } else { &sources }
     )

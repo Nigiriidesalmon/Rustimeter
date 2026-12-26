@@ -32,6 +32,7 @@ pub struct Sample {
     pub cpu: Option<f32>,
     pub clock: Option<sensors::pdh::Clock>,
     pub provider: Provider,
+    pub pawn: sensors::PawnStatus,
     pub sensors: Sensors,
     pub gpu: Gpu,
     pub ram: Option<(u64, u64)>,
@@ -44,6 +45,7 @@ impl Sample {
             cpu: Some(34.),
             clock: Some(sensors::pdh::Clock::Reported(4380.)),
             provider: Provider::Demo,
+            pawn: Default::default(),
             sensors: Sensors {
                 temp: Some(48.),
                 power: Some(58.),
@@ -128,6 +130,7 @@ impl Monitor {
             cpu: pdh_load.or(cpu),
             clock,
             provider,
+            pawn: self.external.pawn,
             ram: ram(),
             gpu: self.nv.as_ref().map(Nvml::sample).unwrap_or_default(),
             sensors,

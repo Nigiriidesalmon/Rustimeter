@@ -26,6 +26,22 @@ pub fn taskbar_created(msg: u32) -> bool {
     msg != 0 && CREATED.get() == Some(&msg)
 }
 
+pub const ICON_RESOURCE: *const u16 = 101usize as *const u16;
+
+fn embedded_icon() -> HICON {
+    // SAFETY: integer resource in this module. Without LR_SHARED we own the returned icon.
+    unsafe {
+        LoadImageW(
+            GetModuleHandleW(null()),
+            ICON_RESOURCE,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR,
+        )
+    }
+}
+
 // A mint pulse on a dark tile, drawn at icon size without a file or font dependency.
 fn pulse_icon() -> HICON {
     let mut pixels = [0u32; 32 * 32];
@@ -71,7 +87,8 @@ pub struct Tray {
 impl Tray {
     pub fn new(h: HWND) -> Option<Self> {
         CREATED.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
-        let icon = pulse_icon();
+        let icon = embedded_icon();
+        let icon = if icon.is_null() { pulse_icon() } else { icon };
         if icon.is_null() {
             return None;
         }
@@ -176,6 +193,9 @@ fn menu(h: HWND, lang: Language, through: bool) -> Option<Action> {
 mod tests {
     #[test]
     fn native_icon_is_valid() {
+        let embedded = super::embedded_icon();
+        assert!(!embedded.is_null());
+        assert_ne!(unsafe { super::DestroyIcon(embedded) }, 0);
         let h = super::pulse_icon();
         assert!(!h.is_null());
         assert_ne!(unsafe { super::DestroyIcon(h) }, 0);

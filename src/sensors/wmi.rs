@@ -1,5 +1,5 @@
 //! COM objects are created, used and released on the sensor worker only.
-use super::{Candidates, Provider, Reading, Sensors};
+use super::{AcpiIssue, Candidates, Provider, Reading, Sensors};
 use std::time::{Duration, Instant};
 use windows::{
     Win32::System::{
@@ -25,6 +25,7 @@ pub(super) struct Reader {
     retry: [Instant; 2],
     acpi: Option<IWbemServices>,
     acpi_retry: Instant,
+    issue: AcpiIssue,
     // Dropped after the proxies.
     _apartment: Apartment,
 }
@@ -105,10 +106,11 @@ impl Reader {
             retry: [Instant::now(); 2],
             acpi: None,
             acpi_retry: Instant::now(),
+            issue: AcpiIssue::NoZones,
             _apartment: apartment,
         })
     }
-    fn connect(&self, namespace: &str) -> Option<IWbemServices> {
+    fn connect(&self, namespace: &str) -> windows::core::Result<IWbemServices> {
         let empty = BSTR::new();
         let service = unsafe {
             self.locator.ConnectServer(
@@ -120,8 +122,7 @@ impl Reader {
                 &empty,
                 None,
             )
-        }
-        .ok()?;
+        }?;
         unsafe {
             CoSetProxyBlanket(
                 &service,
@@ -133,9 +134,8 @@ impl Reader {
                 None,
                 EOAC_NONE,
             )
-        }
-        .ok()?;
-        Some(service)
+        }?;
+        Ok(service)
     }
     pub(super) fn sample(&mut self) -> Option<Reading> {
         for (i, (namespace, kind)) in [
@@ -149,7 +149,7 @@ impl Reader {
                 continue;
             }
             if self.services[i].is_none() {
-                self.services[i] = self.connect(namespace);
+                self.services[i] = self.connect(namespace).ok();
             }
             if let Some(s) = self.services[i].as_ref().and_then(query) {
                 return Some((s, kind));
@@ -159,22 +159,31 @@ impl Reader {
         }
         None
     }
-    pub(super) fn sample_acpi(&mut self) -> Option<Reading> {
-        if self.acpi_retry > Instant::now() {
-            return None;
+    pub(super) fn sample_acpi(&mut self) -> Reading {
+        if self.acpi_retry <= Instant::now() {
+            match self.read_acpi() {
+                Ok(data) => return (data, Provider::Acpi),
+                Err(issue) => self.issue = issue,
+            }
+            self.acpi = None;
+            self.acpi_retry = Instant::now() + Duration::from_secs(10);
         }
+        (Sensors::default(), Provider::Fallback(self.issue))
+    }
+
+    fn read_acpi(&mut self) -> Result<Sensors, AcpiIssue> {
         if self.acpi.is_none() {
-            self.acpi = self.connect(r"ROOT\WMI");
+            self.acpi = Some(self.connect(r"ROOT\WMI")?);
         }
-        if let Some(s) = self.acpi.as_ref().and_then(query_acpi) {
-            return Some((s, Provider::Acpi));
-        }
-        self.acpi = None;
-        self.acpi_retry = Instant::now() + Duration::from_secs(10);
-        None
+        query_acpi(self.acpi.as_ref().unwrap())
     }
 }
-fn query_acpi(s: &IWbemServices) -> Option<Sensors> {
+impl From<windows::core::Error> for AcpiIssue {
+    fn from(error: windows::core::Error) -> Self {
+        Self::Wmi(error.code().0 as u32)
+    }
+}
+fn query_acpi(s: &IWbemServices) -> Result<Sensors, AcpiIssue> {
     let text =
         BSTR::from("SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
     // SAFETY: the proxy and enumerator stay on the initialized COM worker.
@@ -185,28 +194,33 @@ fn query_acpi(s: &IWbemServices) -> Option<Sensors> {
             WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
             None,
         )
-    }
-    .ok()?;
+    }?;
+    let mut issue = AcpiIssue::NoZones;
     let mut best: Option<f32> = None;
     for _ in 0..32 {
         let mut row = [None];
         let mut n = 0;
         // SAFETY: the output slice and count remain valid throughout Next.
         let rc = unsafe { rows.Next(200, &mut row, &mut n) };
-        if rc.is_err() {
-            return None;
+        rc.ok()?;
+        if rc.0 == WBEM_S_TIMEDOUT.0 && n == 0 {
+            return Err(AcpiIssue::Timeout);
         }
         if n == 0 {
             break;
         }
-        let Some(obj) = &row[0] else {
-            break;
+        let obj = row[0].as_ref().ok_or(AcpiIssue::Invalid)?;
+        issue = AcpiIssue::Invalid;
+        let read = |key| -> windows::core::Result<VARIANT> {
+            let mut v = VARIANT::default();
+            // SAFETY: WMI initializes the owned output variant on this COM worker.
+            unsafe { obj.Get(key, 0, &mut v, None, None) }?;
+            Ok(v)
         };
-        let Some(name) = prop(obj, w!("InstanceName")).and_then(|v| BSTR::try_from(&v).ok()) else {
+        let Ok(name) = BSTR::try_from(&read(w!("InstanceName"))?) else {
             continue;
         };
-        let Some(raw) = prop(obj, w!("CurrentTemperature")).and_then(|v| f64::try_from(&v).ok())
-        else {
+        let Ok(raw) = f64::try_from(&read(w!("CurrentTemperature"))?) else {
             continue;
         };
         if let Some(celsius) = cpu_zone_temperature(&name.to_string(), raw) {
@@ -217,6 +231,7 @@ fn query_acpi(s: &IWbemServices) -> Option<Sensors> {
         temp: Some(temp),
         power: None,
     })
+    .ok_or(issue)
 }
 
 // Firmware names are hints only. An anonymous zone may cover unrelated devices.

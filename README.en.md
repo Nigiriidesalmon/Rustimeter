@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" width="96" alt="Rustimeter"></p>
+
 <h1 align="center">Rustimeter</h1>
 
 <p align="center"><a href="README.md">Español</a> · <strong>English</strong></p>
@@ -44,6 +46,10 @@
 
 ## Getting started
 
+Run `Rustimeter-Setup-vX.Y.Z-win64.exe` for a per-user installation that preserves your preferences. **Check for updates** contacts GitHub on startup. You can disable it in Settings. **Update** verifies SHA-256 and runs the installer. To stay portable, use the ZIP.
+
+In Settings, select “Choose metrics” to customize each module. For example, keep only °C and W for CPU. “Reset metrics” restores automatic layouts. “Check now” contacts GitHub even if startup checks are off.
+
 1. Download the `-win64.zip` asset from [Releases](https://github.com/Nigiriidesalmon/Rustimeter/releases/latest), extract it and open `rustimeter.exe`. The portable build is unsigned. You can run it without installing Rust.
 2. Right-click the HUD or select **…** and choose **English** at the top of **Ajustes**. Rustimeter saves your choice. You can also launch `rustimeter.exe --lang en --settings`.
 3. Drag the header or a metric label to position the HUD. Try borderless windowed mode in games. Exclusive full screen may hide the overlay.
@@ -62,7 +68,7 @@ Look for the pulse icon near the clock or under the hidden icons arrow. Click it
 | --- | --- |
 | FPS, 1% low and frame time | ETW events from the foreground process. The 1% low requires 100 intervals. Vulkan coverage depends on the driver. |
 | CPU load and clock speed | Windows counters provide CPU usage and an estimated average clock. Diagnostics flags the fallback reading. |
-| CPU temperature and power | HWiNFO with shared memory, LibreHardwareMonitor or OpenHardwareMonitor. When external providers return no data, Windows may expose an ACPI zone labeled for the CPU. Its temperature can differ from the CPU package temperature. |
+| CPU temperature and power | PawnIO if installed and accessible, HWiNFO with shared memory, LibreHardwareMonitor or OpenHardwareMonitor. When external providers return no data, Windows may expose an ACPI zone labeled for the CPU. Its temperature can differ from the CPU package temperature. |
 | GPU load, VRAM, temperature and power | NVML on the first available NVIDIA GPU. Supported readings depend on the GPU and driver. |
 | RAM | Used and total physical memory in GiB as reported by Windows. |
 

@@ -20,6 +20,7 @@ $files = [ordered]@{
     'README.txt' = "$root\docs\README.txt"
     'LEEME.txt' = "$root\docs\LEEME.txt"
     'LICENSE' = "$root\LICENSE"
+    'PAWNIO-MODULES-LICENSE.txt' = "$root\assets\pawnio\COPYING"
     'THIRD-PARTY-NOTICES.txt' = "$root\THIRD-PARTY-NOTICES.txt"
     'RUST-LIBRARY.html' = "$sysroot\share\doc\rust\COPYRIGHT-library.html"
 }

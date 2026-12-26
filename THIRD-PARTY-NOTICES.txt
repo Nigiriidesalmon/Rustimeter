@@ -1,6 +1,15 @@
-Rustimeter 0.4.3 — dependency notices
+Rustimeter 0.6.2 — dependency notices
 Crate versions correspond to Cargo.lock. Some target-specific packages are not linked on this platform.
 Rust standard library notices are provided with the Windows build in RUST-LIBRARY.html.
+
+--- PawnIO.Modules 0.2.12 ---
+Copyright (C) 2025 namazso <admin@namazso.eu>
+AMDFamily17.bin and IntelMSR.bin are unmodified signed modules.
+GNU LGPL 2.1 or later. See PAWNIO-MODULES-LICENSE.txt.
+Source: https://github.com/namazso/PawnIO.Modules/tree/40a95f0c812b09f78e05b2d5aa4614cbcef67b0a
+Release: https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
+To rebuild, replace the signed modules in assets/pawnio and run cargo build --locked --release.
+The separate PawnIO driver is neither bundled nor installed.
 
 --- itoa 1.0.15 ---
 

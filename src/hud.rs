@@ -1,5 +1,6 @@
 //! Shared HUD model. Each layout consumes the same sample and the same palette.
 mod cards;
+mod fields;
 mod minimal;
 mod vibrant;
 use crate::{
@@ -21,6 +22,8 @@ pub enum Hit {
 pub struct Hud {
     pub config: Config,
     pub demo: bool,
+    pub editing_fields: bool,
+    pub update: crate::updater::State,
     pub startup: crate::startup::State,
     pub sample: Sample,
     pub hover: Hit,
@@ -39,6 +42,8 @@ impl Hud {
         let mut h = Self {
             config,
             demo,
+            editing_fields: false,
+            update: Default::default(),
             startup: Default::default(),
             sample: Sample::default(),
             hover: Hit::Drag,
@@ -207,9 +212,9 @@ impl Hud {
     }
     fn rows(&self) -> impl Iterator<Item = Module> {
         let c = self.config;
-        c.modules
-            .visible()
-            .filter(move |&m| !(c.layout == Layout::Cards && m == Frame && c.modules.fps))
+        c.modules.visible().filter(move |&m| {
+            !(c.layout == Layout::Cards && m == Frame && c.modules.fps && c.selection(Frame) == 1)
+        })
     }
     fn step(&self) -> f32 {
         if self.config.layout == Layout::Vibrant {
@@ -223,7 +228,11 @@ impl Hud {
             return (self.bar_width(), 36.);
         }
         let w = if self.config.layout == Layout::Cards {
-            428.
+            if self.config.modules.cpu && self.config.selection(Cpu) == 15 {
+                512.
+            } else {
+                428.
+            }
         } else {
             464.
         };
@@ -375,6 +384,50 @@ fn icon(c: &Canvas, index: usize, x: f32, y: f32, dim: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restoring_metrics_preserves_rendering() {
+        use crate::{
+            canvas::Runtime,
+            config::{Language, Theme},
+        };
+        let lang = Language::Es;
+        let _runtime = Runtime::start(lang).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("rustimeter-render-{}.png", std::process::id()));
+        let render = |hud: &Hud| {
+            let (w, h) = hud.size();
+            let canvas = Canvas::new(w, h, 1., lang).unwrap();
+            hud.paint(&canvas);
+            canvas.save(&path, lang).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            bytes
+        };
+        for layout in Layout::ALL {
+            let mut hud = Hud::new(
+                Config {
+                    layout,
+                    theme: Theme::Thermal,
+                    ..Default::default()
+                },
+                true,
+            );
+            let before = render(&hud);
+            for (m, i) in [(Cpu, 0), (Cpu, 2), (Gpu, 1), (Fps, 1), (Ram, 1), (Frame, 1)] {
+                hud.config.toggle_metric(m, i);
+                assert!(render(&hud) != before, "{layout:?} {m:?} did not change");
+                hud.config.toggle_metric(m, i);
+                assert!(render(&hud) == before, "{layout:?} {m:?} not restored");
+            }
+            if layout != Layout::Minimal {
+                hud.config.fields[Cpu as usize] = 6;
+                let with_chart = render(&hud);
+                hud.history[Cpu as usize].clear();
+                assert!(render(&hud) != with_chart, "{layout:?} missing CPU chart");
+            }
+        }
+    }
     #[test]
     fn compact_preserves_drag_and_settings_targets() {
         let mut h = Hud::new(Config::default(), false);

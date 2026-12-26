@@ -1,6 +1,8 @@
 use super::*;
+use crate::config::Metric::*;
 impl Hud {
     pub(super) fn vibrant(&self, c: &Canvas, p: Palette, m: Module, y: f32) {
+        let show = |field| self.config.selected(m).any(|f| f == field);
         let lang = self.config.language;
         let s = self.sample;
         let load = match m {
@@ -28,9 +30,16 @@ impl Hud {
             },
         );
         let vram = format!("{} VRAM", memory(s.gpu.memory));
+        let clock = self.clock();
         let detail = match m {
+            Cpu if show(Clock) && (show(Usage) || show(Temp) || show(Power)) => &clock,
             Cpu => lang.text("Procesador", "Processor"),
-            Gpu if s.gpu.memory.is_some() => &vram,
+            Gpu if show(Vram)
+                && s.gpu.memory.is_some()
+                && self.config.selection(m).count_ones() > 1 =>
+            {
+                &vram
+            }
             Gpu => lang.text("Gráfica", "Graphics"),
             Ram => lang.text("Memoria", "Memory"),
             Fps => lang.text("Fotogramas", "Frames"),
@@ -41,45 +50,61 @@ impl Hud {
             c.text(126., y, 14., true, p.accent, self.fps_hint());
             return;
         }
-        let main = match m {
-            Fps => val(s.frames.map(|f| f.fps), ""),
-            Frame => self.ms(),
-            _ => val(load, " %"),
+        let primary = if m == Ram && show(Usage) {
+            Usage
+        } else {
+            self.config.selected(m).next().unwrap_or(Usage)
         };
+        let main = match primary {
+            Usage => val(load, " %"),
+            Low => self.low(),
+            Temp => val(self.level_value(m, Temp), " °C"),
+            Power => val(
+                if m == Cpu {
+                    s.sensors.power
+                } else {
+                    s.gpu.power
+                },
+                " W",
+            ),
+            _ => self.field_value(m, primary),
+        };
+        let main_color = if primary == Temp {
+            p.level(self.level_value(m, Temp), true, tone)
+        } else {
+            p.text
+        };
+        let large = matches!(primary, Rate | Low | Usage | Temp | Power);
         c.text(
             121.,
             y - 6.,
-            if m == Frame { 18. } else { 22. },
+            if large {
+                22.
+            } else if matches!(primary, Used | Total | Vram | Clock | Source) {
+                15.
+            } else {
+                18.
+            },
             true,
-            p.text,
+            main_color,
             &main,
         );
-        if let Some(load) = load {
-            c.bar(122., y + 14., 82., load, p.track, tone);
+        if let (Usage, Some(v)) = (primary, load) {
+            c.bar(122., y + 14., 82., v, p.track, tone);
         } else {
-            c.text(
-                122.,
-                y + 15.,
-                10.,
-                true,
-                p.dim,
-                if m == Fps {
-                    lang.text("EN 1 SEGUNDO", "LAST SECOND")
-                } else {
-                    lang.text("MEDIA · 1 S", "AVG · 1 S")
-                },
-            );
+            let label = match primary {
+                Rate => lang.text("EN 1 SEGUNDO", "LAST SECOND"),
+                Time => lang.text("MEDIA · 1 S", "AVG · 1 S"),
+                _ => primary.label(lang),
+            };
+            c.text(122., y + 15., 10., true, p.dim, label);
         }
         match m {
-            Fps => {
+            Fps if show(Low) && primary != Low => {
                 c.text(223., y - 10., 11., true, p.dim, "1% LOW");
                 c.text(223., y + 9., 16., true, tone, &self.low());
             }
-            Frame => {
-                let src = s
-                    .frames
-                    .map(|f| f.source.label().split(' ').next().unwrap_or("ETW"))
-                    .unwrap_or("ETW");
+            Frame if show(Source) && primary != Source => {
                 c.text(
                     223.,
                     y - 10.,
@@ -88,38 +113,48 @@ impl Hud {
                     p.dim,
                     lang.text("ORIGEN", "SOURCE"),
                 );
-                c.text(223., y + 9., 13., true, tone, src);
+                c.text(223., y + 9., 13., true, tone, &self.field_value(m, Source));
             }
+            Fps | Frame => {}
             Cpu | Gpu => {
                 let (t, w) = if m == Cpu {
                     (s.sensors.temp, s.sensors.power)
                 } else {
                     (s.gpu.temp, s.gpu.power)
                 };
-                let temp = if t.is_none() && m == Cpu && self.config.cpu_clock {
-                    self.clock()
-                } else {
-                    val(t, " °C")
-                };
-                c.text(223., y - 10., 14., true, p.level(t, true, tone), &temp);
-                let watts = if m == Cpu && w.is_none() {
-                    "Windows".to_string()
-                } else {
-                    val(w, " W")
-                };
-                c.text(223., y + 10., 12., true, p.dim, &watts);
+                let automatic = m == Cpu && self.config.fields[Cpu as usize] == 0;
+                if show(Temp) && primary != Temp {
+                    let temp = if t.is_none() && automatic && self.config.cpu_clock {
+                        clock
+                    } else {
+                        val(t, " °C")
+                    };
+                    c.text(223., y - 10., 14., true, p.level(t, true, tone), &temp);
+                }
+                if show(Power) && primary != Power {
+                    let watts = if automatic && w.is_none() {
+                        "Windows".to_string()
+                    } else {
+                        val(w, " W")
+                    };
+                    c.text(223., y + 10., 12., true, p.dim, &watts);
+                }
             }
             Ram => {
-                c.text(223., y - 10., 14., true, p.text, &memory(s.ram));
-                if let Some((_, total)) = s.ram {
-                    c.text(
-                        223.,
-                        y + 10.,
-                        12.,
-                        false,
-                        p.dim,
-                        &format!("{} {:.1} GiB", lang.text("de", "of"), gib(total)),
-                    );
+                if show(Used) && primary != Used {
+                    c.text(223., y - 10., 14., true, p.text, &memory(s.ram));
+                }
+                if show(Total) && primary != Total {
+                    if let Some((_, total)) = s.ram {
+                        c.text(
+                            223.,
+                            y + 10.,
+                            12.,
+                            false,
+                            p.dim,
+                            &format!("{} {:.1} GiB", lang.text("de", "of"), gib(total)),
+                        );
+                    }
                 }
                 for i in 0..24 {
                     let color = if (i as f32 + 0.5) / 24. < load.unwrap_or_default() / 100. {

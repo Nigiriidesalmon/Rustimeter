@@ -1,6 +1,8 @@
 //! Prioritized CPU telemetry. Slow COM queries never block the sampler.
 mod http;
 mod hwinfo;
+mod pawnio;
+pub use pawnio::Status as PawnStatus;
 pub mod pdh;
 mod wmi;
 
@@ -22,6 +24,7 @@ impl Sensors {
 }
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum Provider {
+    PawnIo,
     HwInfo,
     Libre,
     Open,
@@ -29,11 +32,58 @@ pub enum Provider {
     Acpi,
     #[default]
     Windows,
+    Fallback(AcpiIssue),
     Demo,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcpiIssue {
+    Wmi(u32),
+    NoZones,
+    Invalid,
+    Timeout,
+}
+impl AcpiIssue {
+    pub fn message(self, lang: crate::config::Language) -> String {
+        match self {
+            Self::Wmi(code @ (0x80041003 | 0x80070005)) => format!(
+                "ACPI 0x{code:08X} · {}",
+                lang.text(
+                    "Acceso denegado. Prueba como Admin.",
+                    "Access denied. Try running as administrator."
+                )
+            ),
+            Self::Wmi(code) => format!(
+                "ACPI 0x{code:08X} · {}",
+                lang.text(
+                    "Usa HWiNFO o LibreHardwareMonitor.",
+                    "Use HWiNFO or LibreHardwareMonitor."
+                )
+            ),
+            Self::NoZones => lang
+                .text(
+                    "ACPI · 0 zonas en BIOS. Usa HWiNFO o LibreHardwareMonitor.",
+                    "ACPI · BIOS exposes 0 zones. Use HWiNFO or LibreHardwareMonitor.",
+                )
+                .into(),
+            Self::Invalid => lang
+                .text(
+                    "ACPI · Sin zona CPU válida. Usa HWiNFO o LibreHardwareMonitor.",
+                    "ACPI · No valid CPU zone. Use HWiNFO or LibreHardwareMonitor.",
+                )
+                .into(),
+            Self::Timeout => lang
+                .text(
+                    "ACPI · Tiempo de espera agotado. Se reintentará.",
+                    "ACPI · Query timed out. Will retry.",
+                )
+                .into(),
+        }
+    }
 }
 impl Provider {
     pub fn name(self, lang: crate::config::Language) -> &'static str {
         match self {
+            Self::PawnIo => "PawnIO",
             Self::HwInfo => "HWiNFO · Shared Memory",
             Self::Libre => "LibreHardwareMonitor · WMI",
             Self::Open => "OpenHardwareMonitor · WMI",
@@ -42,7 +92,7 @@ impl Provider {
                 "LibreHardwareMonitor · local HTTP",
             ),
             Self::Acpi => lang.text("Windows · Zona ACPI", "Windows · ACPI zone"),
-            Self::Windows => "Windows",
+            Self::Windows | Self::Fallback(_) => "Windows",
             Self::Demo => "Demo",
         }
     }
@@ -108,7 +158,8 @@ impl Candidates {
 type Reading = (Sensors, Provider);
 pub struct Chain {
     request: SyncSender<()>,
-    results: Receiver<(Instant, Reading)>,
+    results: Receiver<(Instant, Reading, PawnStatus)>,
+    pub pawn: PawnStatus,
     last: Option<(Instant, Reading)>,
     next: Instant,
 }
@@ -117,20 +168,23 @@ impl Chain {
         let (request, rx) = mpsc::sync_channel(1);
         let (tx, results) = mpsc::channel();
         thread::spawn(move || {
+            let mut pawn = pawnio::Reader::new();
             let mut reader = wmi::Reader::new();
             while rx.recv().is_ok() {
-                let reading = reader
-                    .as_mut()
-                    .and_then(wmi::Reader::sample)
+                let reading = pawn
+                    .sample()
+                    .map(|s| (s, Provider::PawnIo))
+                    .or_else(|| hwinfo::read().map(|s| (s, Provider::HwInfo)))
+                    .or_else(|| reader.as_mut().and_then(wmi::Reader::sample))
                     .or_else(|| {
                         legacy_port
                             .and_then(http::fetch)
                             .filter(|s| s.valid())
                             .map(|s| (s, Provider::Http))
                     })
-                    .or_else(|| reader.as_mut().and_then(wmi::Reader::sample_acpi))
+                    .or_else(|| reader.as_mut().map(wmi::Reader::sample_acpi))
                     .unwrap_or_default();
-                if tx.send((Instant::now(), reading)).is_err() {
+                if tx.send((Instant::now(), reading, pawn.status)).is_err() {
                     break;
                 }
             }
@@ -139,17 +193,15 @@ impl Chain {
             request,
             results,
             last: None,
+            pawn: PawnStatus::Pending,
             next: Instant::now(),
         }
     }
     pub fn read(&mut self) -> Reading {
-        if let Some(data) = hwinfo::read() {
-            self.last = None;
-            return (data, Provider::HwInfo);
-        }
-        while let Ok((when, s)) = self.results.try_recv() {
+        while let Ok((when, s, status)) = self.results.try_recv() {
+            self.pawn = status;
             self.last = Some((when, s));
-            if !s.0.valid() {
+            if !s.0.valid() && !matches!(status, PawnStatus::Read(_)) {
                 self.next = when + Duration::from_secs(4);
             }
         }
@@ -158,7 +210,9 @@ impl Chain {
             self.next = Instant::now() + Duration::from_millis(220);
         }
         self.last
-            .filter(|(when, _)| when.elapsed() < Duration::from_secs(3))
+            .filter(|(when, (_, provider))| {
+                matches!(provider, Provider::Fallback(_)) || when.elapsed() < Duration::from_secs(3)
+            })
             .map(|(_, data)| data)
             .unwrap_or_default()
     }
@@ -166,6 +220,14 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn acpi_errors_preserve_the_cause() {
+        use crate::config::Language::*;
+        let denied = AcpiIssue::Wmi(0x80041003).message(Es);
+        assert!(denied.contains("0x80041003") && denied.contains("Admin"));
+        assert!(AcpiIssue::NoZones.message(En).contains("0 zones"));
+        assert!(!AcpiIssue::Invalid.message(En).contains("0 zones"));
+    }
     #[test]
     fn ignore_limits_and_prefer_package() {
         let mut c = Candidates::default();

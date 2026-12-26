@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::Metric::*;
 impl Hud {
     pub(super) fn card(&self, c: &Canvas, p: Palette, m: Module, y: f32) {
         let s = self.sample;
@@ -29,21 +30,23 @@ impl Hud {
             };
             c.text(x + 16., y - 0.5, font, true, p.text, &txt);
         };
+        let end = self.size().0 - 428.;
+        let show = |field| self.config.selected(m).any(|f| f == field);
         let power = |value| {
             c.line(
                 &[
-                    (356., y - 7.),
-                    (350., y + 1.),
-                    (355., y + 1.),
-                    (353., y + 7.),
-                    (360., y - 1.),
-                    (355., y - 1.),
-                    (356., y - 7.),
+                    (356. + end, y - 7.),
+                    (350. + end, y + 1.),
+                    (355. + end, y + 1.),
+                    (353. + end, y + 7.),
+                    (360. + end, y - 1.),
+                    (355. + end, y - 1.),
+                    (356. + end, y - 7.),
                 ],
                 1.4,
                 p.dim,
             );
-            c.text(367., y - 0.5, 14., true, p.text, &val(value, " W"));
+            c.text(367. + end, y - 0.5, 14., true, p.text, &val(value, " W"));
         };
         match m {
             Fps | Frame if s.frames.is_none() => {
@@ -56,64 +59,79 @@ impl Hud {
                 c.text(375., y, 11., true, p.dim, "ETW");
             }
             Fps => {
-                c.text(
-                    96.,
-                    y - 1.,
-                    23.,
-                    true,
-                    p.accent,
-                    &val(s.frames.map(|f| f.fps), ""),
-                );
-                c.text(161., y, 11., true, p.dim, "1% LOW");
-                c.text(217., y, 15., true, p.text, &self.low());
-                let ft = self.config.modules.frametime;
+                let mut x = 96.;
+                if show(Rate) {
+                    c.text(
+                        x,
+                        y - 1.,
+                        23.,
+                        true,
+                        p.accent,
+                        &val(s.frames.map(|f| f.fps), ""),
+                    );
+                    x += 65.;
+                }
+                if show(Low) {
+                    c.text(x, y, 11., true, p.dim, "1% LOW");
+                    c.text(x + 56., y, 15., true, p.text, &self.low());
+                    x += 108.;
+                }
+                let ft = self.config.modules.frametime && self.config.selection(Frame) == 1;
+                let right = end + if ft { 330. } else { 399. };
                 c.chart(
-                    [269., y, if ft { 61. } else { 130. }, 22.],
+                    [x, y, right - x, 22.],
                     &self.history[m as usize],
                     p.accent,
                     true,
                 );
                 if ft {
-                    c.text(349., y, 14., true, p.text, &self.ms());
+                    c.text(349. + end, y, 14., true, p.text, &self.ms());
                 }
             }
             Frame => {
-                c.text(98., y, 17., true, p.accent, &self.ms());
+                let mut x = 98.;
+                if show(Time) {
+                    c.text(x, y, 17., true, p.accent, &self.ms());
+                    x += 102.;
+                }
+                if show(Source) {
+                    c.text(x, y, 14., true, p.text, &self.field_value(m, Source));
+                    x += 94.;
+                }
                 c.chart(
-                    [200., y, 195., 26.],
+                    [x, y, 395. + end - x, 26.],
                     &self.history[Frame as usize],
                     p.accent,
                     true,
                 );
             }
             Cpu => {
-                let color = p.level(s.cpu, false, p.accent);
-                ring(105., s.cpu, 100., false, val(s.cpu, " %"));
-                if s.sensors.valid() {
-                    ring(187., s.sensors.temp, 100., true, val(s.sensors.temp, " °C"));
-                    c.chart(
-                        [263., y, 67., 34.],
-                        &self.history[Cpu as usize],
-                        color,
-                        false,
-                    );
-                    power(s.sensors.power);
-                } else if self.config.cpu_clock {
-                    c.chart(
-                        [185., y, 114., 34.],
-                        &self.history[Cpu as usize],
-                        color,
-                        false,
-                    );
-                    c.text(326., y, 14., true, p.text, &self.clock());
-                } else {
-                    c.chart(
-                        [185., y, 205., 34.],
-                        &self.history[Cpu as usize],
-                        color,
-                        false,
-                    );
+                let mut x = 105.;
+                if show(Usage) {
+                    ring(x, s.cpu, 100., false, val(s.cpu, " %"));
+                    x += 82.;
                 }
+                let auto = self.config.fields[m as usize] == 0 && !s.sensors.valid();
+                if show(Temp) && !auto {
+                    ring(x, s.sensors.temp, 100., true, val(s.sensors.temp, " °C"));
+                    x += 78.;
+                }
+                if show(Clock) || (auto && self.config.cpu_clock) {
+                    c.text(x - 5., y, 14., true, p.text, &self.clock());
+                    x += 84.;
+                }
+                let watts = show(Power) && !auto;
+                if watts {
+                    power(s.sensors.power);
+                }
+                let left = x - 2.;
+                let right = end + if watts { 330. } else { 399. };
+                c.chart(
+                    [left, y, right - left, 34.],
+                    &self.history[Cpu as usize],
+                    p.level(s.cpu, false, p.accent),
+                    false,
+                );
             }
             Gpu => {
                 let g = s.gpu;
@@ -130,33 +148,52 @@ impl Hud {
                     );
                     return;
                 }
-                ring(105., g.load, 100., false, val(g.load, " %"));
-                ring(187., g.temp, 100., true, val(g.temp, " °C"));
-                ring(
-                    267.,
-                    g.memory.map(|m| gib(m.0)),
-                    g.memory.map_or(1., |m| gib(m.1)),
-                    false,
-                    memory(g.memory),
-                );
-                power(g.power);
+                let mut x = 105.;
+                if show(Usage) {
+                    ring(x, g.load, 100., false, val(g.load, " %"));
+                    x += 82.;
+                }
+                if show(Temp) {
+                    ring(x, g.temp, 100., true, val(g.temp, " °C"));
+                    x += 80.;
+                }
+                if show(Vram) {
+                    ring(
+                        x,
+                        g.memory.map(|m| gib(m.0)),
+                        g.memory.map_or(1., |m| gib(m.1)),
+                        false,
+                        memory(g.memory),
+                    );
+                }
+                if show(Power) {
+                    power(g.power);
+                }
             }
             Ram => {
                 let load = s.ram.map(percent);
                 let col = p.level(load, false, p.accent);
-                ring(105., load, 100., false, memory(s.ram));
-                if let Some((_, total)) = s.ram {
-                    c.text(
-                        194.,
-                        y,
-                        12.,
-                        false,
-                        p.dim,
-                        &format!("/ {:.0} GiB", gib(total)),
-                    );
+                let mut x = 105.;
+                if show(Used) {
+                    ring(x, load, 100., false, memory(s.ram));
+                    x += 89.;
                 }
-                c.bar(259., y, 93., load.unwrap_or_default(), p.track, col);
-                c.text(365., y, 14., true, p.text, &val(load, " %"));
+                if show(Total) {
+                    if let Some((_, total)) = s.ram {
+                        if show(Used) {
+                            c.text(x, y, 12., false, p.dim, &format!("/ {:.0} GiB", gib(total)));
+                            x += 65.;
+                        } else {
+                            c.text(x, y, 14., true, p.text, &self.field_value(m, Total));
+                            x += 120.;
+                        }
+                    }
+                }
+                let right = end + if show(Usage) { 352. } else { 398. };
+                c.bar(x, y, right - x, load.unwrap_or_default(), p.track, col);
+                if show(Usage) {
+                    c.text(365. + end, y, 14., true, p.text, &val(load, " %"));
+                }
             }
         }
     }

@@ -1,15 +1,20 @@
 use super::*;
-fn span(m: Module) -> f32 {
+use crate::config::Metric::*;
+fn start(m: Module) -> f32 {
     match m {
-        Fps => 158.,
-        Cpu | Gpu => 144.,
-        Ram => 136.,
-        Frame => 116.,
+        Fps => 29.,
+        Cpu | Gpu => 31.,
+        Ram => 36.,
+        Frame => 26.,
     }
+}
+fn span(h: &Hud, m: Module) -> f32 {
+    start(m) + h.config.selected(m).map(|field| field.width()).sum::<f32>() + 18.
 }
 impl Hud {
     pub(super) fn bar_width(&self) -> f32 {
-        self.rows().map(span).sum::<f32>().max(139.) + if self.demo { 100. } else { 40. }
+        self.rows().map(|m| span(self, m)).sum::<f32>().max(139.)
+            + if self.demo { 100. } else { 40. }
     }
     pub(super) fn minimal(&self, c: &Canvas, p: Palette) {
         let s = self.sample;
@@ -37,68 +42,40 @@ impl Hud {
                 p.dim,
                 if m == Frame { "FT" } else { m.label() },
             );
-            match m {
-                Fps => {
-                    c.text(
-                        x + 29.,
-                        17.,
-                        16.,
-                        true,
-                        p.accent,
-                        &val(s.frames.map(|a| a.fps), ""),
-                    );
-                    c.text(x + 79., 17., 11., true, p.dim, "1%");
-                    c.text(x + 100., 17., 14., true, p.text, &self.low());
-                }
-                Cpu | Gpu => {
-                    let (load, t) = if m == Cpu {
-                        (s.cpu, s.sensors.temp)
-                    } else {
-                        (s.gpu.load, s.gpu.temp)
-                    };
-                    c.text(
-                        x + 31.,
-                        17.,
-                        14.,
-                        true,
-                        p.level(load, false, p.accent),
-                        &val(load, "%"),
-                    );
-                    if m == Cpu && t.is_none() {
-                        if self.config.cpu_clock {
-                            c.text(
-                                x + 79.,
-                                17.5,
-                                11.,
-                                true,
-                                p.text,
-                                &self.clock().replace(' ', ""),
-                            );
-                        } else {
-                            c.text(x + 82., 17., 13., true, p.dim, "—");
-                        }
-                    } else {
+            let mut pos = x + start(m);
+            for field in self.config.selected(m) {
+                let color = self.field_color(m, field, p, p.text);
+                match field {
+                    Low => {
+                        c.text(pos, 17., 11., true, p.dim, "1%");
+                        c.text(pos + 21., 17., 14., true, p.text, &self.low());
+                    }
+                    Temp if m == Cpu
+                        && s.sensors.temp.is_none()
+                        && self.config.fields[m as usize] == 0
+                        && self.config.cpu_clock =>
+                    {
                         c.text(
-                            x + 82.,
-                            17.,
-                            13.,
+                            pos - 3.,
+                            17.5,
+                            11.,
                             true,
-                            p.level(t, true, p.text),
-                            &val(t, "°C"),
+                            p.text,
+                            &self.clock().replace(' ', ""),
                         );
                     }
+                    _ => {
+                        let size = match field {
+                            Rate => 16.,
+                            Temp | Power => 13.,
+                            _ => 14.,
+                        };
+                        c.text(pos, 17., size, true, color, &self.field_value(m, field));
+                    }
                 }
-                Ram => c.text(
-                    x + 36.,
-                    17.,
-                    14.,
-                    true,
-                    p.level(s.ram.map(percent), false, p.accent),
-                    &memory(s.ram),
-                ),
-                Frame => c.text(x + 26., 17., 14., true, p.text, &self.ms()),
+                pos += field.width();
             }
-            x += span(m);
+            x += span(self, m);
             c.line(&[(x - 13., 10.), (x - 13., 26.)], 1., p.track);
         }
         let center = self.bar_width() - 20.;

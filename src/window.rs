@@ -9,7 +9,7 @@ use crate::{
     metrics::{Monitor, Sample},
     settings::{self, Action},
     shortcut::{Binding, Shortcut},
-    startup, tray,
+    startup, tray, updater,
 };
 use std::{
     os::windows::ffi::OsStrExt,
@@ -109,6 +109,8 @@ fn make_window(position: Option<[i32; 2]>) -> Result<(HWND, HWND), String> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
             hInstance: instance,
+            // Shared module icon, owned by Windows for the class lifetime.
+            hIcon: LoadIconW(instance, tray::ICON_RESOURCE),
             lpszClassName: name,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             ..Default::default()
@@ -335,6 +337,7 @@ struct Window {
     locked: bool,
     binding: Binding,
     tray: Option<tray::Tray>,
+    update_job: Option<updater::Job>,
     exit: bool,
 }
 impl Window {
@@ -361,6 +364,7 @@ impl Window {
             locked: false,
             binding: Binding::default(),
             tray: None,
+            update_job: None,
             exit: false,
         };
         app.update_title();
@@ -423,6 +427,7 @@ impl Window {
         Ok(())
     }
     fn hide(&mut self) {
+        self.hud.editing_fields = false;
         self.panel.recording = false;
         if !self.save() {
             message(
@@ -534,9 +539,14 @@ impl Window {
         self.locked = self.hud.config.click_through;
         self.hud.hover = Hit::Drag;
     }
-    fn restart_admin(&mut self) {
+    fn restart_admin(&mut self, cpu: bool) {
         // Only an explicit click after ERROR_ACCESS_DENIED may request UAC.
-        if self.hud.fps_error != Some(ERROR_ACCESS_DENIED) || !self.persistent {
+        let denied = if cpu {
+            settings::needs_cpu_admin(&self.hud)
+        } else {
+            self.hud.fps_error == Some(ERROR_ACCESS_DENIED)
+        };
+        if !denied || !self.persistent {
             return;
         }
         if !self.save() {
@@ -557,7 +567,7 @@ impl Window {
                 self.panel.h,
                 w!("runas"),
                 exe.as_ptr(),
-                w!("--fps"),
+                if cpu { w!("--settings") } else { w!("--fps") },
                 null(),
                 SW_SHOWNORMAL,
             )
@@ -578,11 +588,67 @@ impl Window {
             ));
         }
     }
+    fn check_updates(&mut self, manual: bool) {
+        if self.update_job.is_some() {
+            return;
+        }
+        self.hud.update = updater::State::Idle;
+        if self.persistent && (manual || self.hud.config.check_updates) {
+            self.hud.update = updater::State::Checking;
+            self.update_job = Some(updater::start(None));
+        }
+    }
+
+    fn poll_update(&mut self) {
+        let Some(job) = &self.update_job else { return };
+        let event = match job.try_recv() {
+            Ok(event) => event,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(_) => updater::Event::Status(updater::State::Failed),
+        };
+        self.update_job = None;
+        match event {
+            updater::Event::Status(status) => self.hud.update = status,
+            updater::Event::Ready(setup) => {
+                if self.save() && setup.launch() {
+                    self.exit = true
+                } else {
+                    self.hud.update = updater::State::Failed
+                }
+            }
+        }
+    }
+
     fn apply(&mut self, action: Action, x: f32) -> Result<(), String> {
         self.panel.notice = None;
         self.panel.recording = false;
         let before = self.hud.config;
         match action {
+            Action::EditFields => {
+                self.hud.editing_fields = !self.hud.editing_fields;
+                self.panel.focus = None;
+                return Ok(());
+            }
+            Action::CheckNow => {
+                if self.persistent {
+                    self.check_updates(true)
+                } else {
+                    self.panel.notice = Some(before.language.text(
+                        "Modo demo · Sin conexión a GitHub",
+                        "Demo mode · GitHub disabled",
+                    ));
+                }
+                return Ok(());
+            }
+            Action::Install => {
+                if let updater::State::Available(tag) = &self.hud.update {
+                    if self.persistent && self.update_job.is_none() {
+                        self.update_job = Some(updater::start(Some(tag.clone())));
+                        self.hud.update = updater::State::Downloading;
+                    }
+                }
+                return Ok(());
+            }
             Action::Startup => {
                 let enable = self.hud.startup != startup::State::On;
                 if !self.persistent {
@@ -626,13 +692,16 @@ impl Window {
                 self.receive();
                 return Ok(());
             }
-            Action::Admin => {
-                self.restart_admin();
+            Action::Admin | Action::CpuAdmin => {
+                self.restart_admin(action == Action::CpuAdmin);
                 return Ok(());
             }
             _ => action.change(&mut self.hud.config, x),
         }
         let after = self.hud.config;
+        if !before.check_updates && after.check_updates {
+            self.check_updates(false);
+        }
         if before.language != after.language {
             self.update_title();
         }
@@ -648,6 +717,7 @@ impl Window {
         self.apply_lock();
         if before.layout != after.layout
             || before.scale != after.scale
+            || before.fields != after.fields
             || before.modules != after.modules
             || before.compact != after.compact
         {
@@ -739,6 +809,7 @@ impl Window {
             WM_KEYDOWN => {
                 let key = m.wParam as u16;
                 match key {
+                    VK_ESCAPE if self.hud.editing_fields => self.apply(Action::EditFields, 0.)?,
                     VK_ESCAPE => self.hide(),
                     VK_TAB => {
                         let back = unsafe { GetKeyState(VK_SHIFT.into()) } < 0;
@@ -828,6 +899,17 @@ impl Window {
                 }
             }
         }
+        self.apply(Action::EditFields, 0.)?;
+        for m in crate::config::Module::ALL {
+            self.apply(Action::Field(m, 0), 0.)?;
+        }
+        self.redraw()?;
+        self.apply(Action::EditFields, 0.)?;
+        for layout in crate::config::Layout::ALL {
+            self.apply(Action::Layout(layout), 0.)?;
+            self.redraw()?;
+        }
+        self.apply(Action::ResetFields, 0.)?;
         for r in crate::config::RATES {
             self.apply(Action::Rate(r), 0.)?;
         }
@@ -853,6 +935,15 @@ impl Window {
         }
         if self.persistent {
             self.tray = tray::Tray::new(self.h);
+            // SAFETY: null requests a normal restart without any CLI overrides.
+            use windows_sys::Win32::System::Recovery::*;
+            unsafe {
+                RegisterApplicationRestart(
+                    null(),
+                    RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT,
+                );
+            }
+            self.check_updates(false);
         }
         if opts.settings {
             self.open()?;
@@ -904,6 +995,7 @@ impl Window {
                 FINISH => break,
                 DISMISS => self.hide(),
                 SAMPLE => {
+                    self.poll_update();
                     if !self.receive() {
                         continue;
                     }

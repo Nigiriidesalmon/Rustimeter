@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Rustimeter</title>
+  <defs>
+    <linearGradient id="tile" x2=".35" y2="1">
+      <stop stop-color="#203a3c"/><stop offset="1" stop-color="#091119"/>
+    </linearGradient>
+    <linearGradient id="mint">
+      <stop stop-color="#92ffe0"/><stop offset="1" stop-color="#29d69f"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="60" fill="url(#tile)" stroke="#345354" stroke-width="6"/>
+  <g fill="none" stroke="url(#mint)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37 139h40l28-75 38 132 26-76h43"/>
+  </g>
+  <circle cx="211" cy="120" r="15" fill="#42e8b3"/>
+</svg>
