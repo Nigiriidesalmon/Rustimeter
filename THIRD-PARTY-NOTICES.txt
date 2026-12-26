@@ -1,4 +1,4 @@
-Rustimeter 0.4.2 — dependency notices
+Rustimeter 0.4.3 — dependency notices
 Crate versions correspond to Cargo.lock. Some target-specific packages are not linked on this platform.
 Rust standard library notices are provided with the Windows build in RUST-LIBRARY.html.
 

@@ -1,6 +1,6 @@
 [package]
 name = "rustimeter"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 rust-version = "1.85"
 description = "A compact Windows performance overlay written in Rust"

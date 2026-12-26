@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.4.2    /    Windows x64 · MSVC
+RUSTIMETER    /    0.4.3    /    Windows x64 · MSVC
 
 Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
 For the English guide, see README.txt.
