@@ -37,6 +37,8 @@ código en juegos. Ocultar FPS y Frametime detiene la captura.
 
 CPU Y GPU
 
+Si los proveedores externos no devuelven datos, Windows puede ofrecer una zona ACPI con nombre de CPU. Su temperatura es orientativa y puede diferir de la del paquete. Se ignoran las zonas genéricas. En Ajustes, «Frecuencia CPU» permite ocultar la frecuencia de respaldo (--no-clock) o volver a mostrarla (--clock).
+
 Para ver °C y W de la CPU, abre HWiNFO con Shared Memory Support activo
 o inicia LibreHardwareMonitor u OpenHardwareMonitor. Rustimeter detecta los
 proveedores por ese orden. No hace falta activar el servidor web. Sin un

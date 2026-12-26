@@ -23,6 +23,8 @@ pub(super) struct Reader {
     locator: IWbemLocator,
     services: [Option<IWbemServices>; 2],
     retry: [Instant; 2],
+    acpi: Option<IWbemServices>,
+    acpi_retry: Instant,
     // Dropped after the proxies.
     _apartment: Apartment,
 }
@@ -101,6 +103,8 @@ impl Reader {
             locator,
             services: [None, None],
             retry: [Instant::now(); 2],
+            acpi: None,
+            acpi_retry: Instant::now(),
             _apartment: apartment,
         })
     }
@@ -154,5 +158,97 @@ impl Reader {
             self.retry[i] = Instant::now() + Duration::from_secs(4);
         }
         None
+    }
+    pub(super) fn sample_acpi(&mut self) -> Option<Reading> {
+        if self.acpi_retry > Instant::now() {
+            return None;
+        }
+        if self.acpi.is_none() {
+            self.acpi = self.connect(r"ROOT\WMI");
+        }
+        if let Some(s) = self.acpi.as_ref().and_then(query_acpi) {
+            return Some((s, Provider::Acpi));
+        }
+        self.acpi = None;
+        self.acpi_retry = Instant::now() + Duration::from_secs(10);
+        None
+    }
+}
+fn query_acpi(s: &IWbemServices) -> Option<Sensors> {
+    let text =
+        BSTR::from("SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+    // SAFETY: the proxy and enumerator stay on the initialized COM worker.
+    let rows = unsafe {
+        s.ExecQuery(
+            &BSTR::from("WQL"),
+            &text,
+            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+            None,
+        )
+    }
+    .ok()?;
+    let mut best: Option<f32> = None;
+    for _ in 0..32 {
+        let mut row = [None];
+        let mut n = 0;
+        // SAFETY: the output slice and count remain valid throughout Next.
+        let rc = unsafe { rows.Next(200, &mut row, &mut n) };
+        if rc.is_err() {
+            return None;
+        }
+        if n == 0 {
+            break;
+        }
+        let Some(obj) = &row[0] else {
+            break;
+        };
+        let Some(name) = prop(obj, w!("InstanceName")).and_then(|v| BSTR::try_from(&v).ok()) else {
+            continue;
+        };
+        let Some(raw) = prop(obj, w!("CurrentTemperature")).and_then(|v| f64::try_from(&v).ok())
+        else {
+            continue;
+        };
+        if let Some(celsius) = cpu_zone_temperature(&name.to_string(), raw) {
+            best = Some(best.map_or(celsius, |b| b.max(celsius)));
+        }
+    }
+    best.map(|temp| Sensors {
+        temp: Some(temp),
+        power: None,
+    })
+}
+
+// Firmware names are hints only. An anonymous zone may cover unrelated devices.
+fn cpu_zone_temperature(instance: &str, tenths_kelvin: f64) -> Option<f32> {
+    let zone = instance.rsplit('\\').next()?;
+    let label = match zone.rsplit_once('_') {
+        Some((label, index)) if index.parse::<u32>().is_ok() => label,
+        _ => zone,
+    };
+    if !["CPU", "CPU0", "CPU1", "CPUZ", "CPUT", "TCPU"]
+        .iter()
+        .any(|id| label.eq_ignore_ascii_case(id))
+    {
+        return None;
+    }
+    let celsius = (tenths_kelvin / 10.0 - 273.15) as f32;
+    (1.0..=125.0).contains(&celsius).then_some(celsius)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cpu_zone_temperature;
+
+    #[test]
+    fn acpi_requires_a_cpu_label_and_plausible_temperature() {
+        let cpu = r"ACPI\ThermalZone\CpuZ_0";
+        assert_eq!(cpu_zone_temperature(cpu, 3232.), Some(50.05));
+        for raw in [0., 2731., 3982., f64::NAN] {
+            assert_eq!(cpu_zone_temperature(cpu, raw), None);
+        }
+        for name in [r"ACPI\ThermalZone\TZ00_0", "GPU_0", "CPU_FAN_0", ""] {
+            assert_eq!(cpu_zone_temperature(name, 3400.), None);
+        }
     }
 }

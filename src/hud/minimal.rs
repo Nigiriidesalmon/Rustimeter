@@ -65,14 +65,18 @@ impl Hud {
                         &val(load, "%"),
                     );
                     if m == Cpu && t.is_none() {
-                        c.text(
-                            x + 79.,
-                            17.5,
-                            11.,
-                            true,
-                            p.text,
-                            &self.clock().replace(' ', ""),
-                        );
+                        if self.config.cpu_clock {
+                            c.text(
+                                x + 79.,
+                                17.5,
+                                11.,
+                                true,
+                                p.text,
+                                &self.clock().replace(' ', ""),
+                            );
+                        } else {
+                            c.text(x + 82., 17., 13., true, p.dim, "—");
+                        }
                     } else {
                         c.text(
                             x + 82.,

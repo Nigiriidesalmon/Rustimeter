@@ -63,6 +63,8 @@ Package power and Tctl/Tdie or package temperature are preferred. A dash indicat
 
 If you already use LibreHardwareMonitor's local web server, `--lhm 8085` enables an optional fallback for that session. Rustimeter only queries `127.0.0.1` when you supply the argument and other external providers have no readings.
 
+When external providers return no data, Windows may expose an ACPI zone labeled for the CPU. Its temperature can differ from the CPU package temperature. Generic zones are ignored. In Settings, use CPU clock to hide (--no-clock) or show (--clock) the fallback frequency.
+
 Physical RAM comes from `GlobalMemoryStatusEx`. GPU load, VRAM, power and temperature use NVML on the first available NVIDIA GPU. Model and driver determine which fields are available. Memory is displayed in GiB.
 
 ## FPS capture

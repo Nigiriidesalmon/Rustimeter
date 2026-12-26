@@ -34,6 +34,8 @@ the available providers. Hiding both FPS and Frametime stops capture.
 
 CPU AND GPU
 
+When external providers return no data, Windows may expose an ACPI zone labeled for the CPU. Its temperature can differ from the CPU package temperature. Generic zones are ignored. In Settings, use CPU clock to hide (--no-clock) or show (--clock) the fallback frequency.
+
 For CPU temperature and power, run HWiNFO with Shared Memory Support,
 LibreHardwareMonitor or OpenHardwareMonitor. No web server is required.
 Without these tools you can still see load and, if available, frequency.

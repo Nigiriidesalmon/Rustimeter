@@ -65,6 +65,8 @@ Se prioriza Tctl/Tdie o la lectura del paquete de CPU y la potencia del paquete.
 
 Se conserva el argumento opcional `--lhm 8085` para equipos ya configurados con el servidor web local de LibreHardwareMonitor. Solo se consulta `127.0.0.1` si has usado este argumento y no hay resultados de los proveedores anteriores. El puerto solo se usa durante esa ejecución.
 
+Si los proveedores externos no devuelven datos, Windows puede ofrecer una zona ACPI con nombre de CPU. Su temperatura es orientativa y puede diferir de la del paquete. Se ignoran las zonas genéricas. En Ajustes, «Frecuencia CPU» permite ocultar la frecuencia de respaldo (--no-clock) o volver a mostrarla (--clock).
+
 Para la RAM se usa `GlobalMemoryStatusEx`. GPU, VRAM, consumo y temperatura gráfica proceden de NVML en la primera GPU NVIDIA disponible. El controlador y el modelo determinan qué campos se pueden leer. Los tamaños de memoria se expresan en GiB.
 
 ## Captura de FPS

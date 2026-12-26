@@ -26,6 +26,7 @@ pub enum Provider {
     Libre,
     Open,
     Http,
+    Acpi,
     #[default]
     Windows,
     Demo,
@@ -40,6 +41,7 @@ impl Provider {
                 "LibreHardwareMonitor · HTTP local",
                 "LibreHardwareMonitor · local HTTP",
             ),
+            Self::Acpi => lang.text("Windows · Zona ACPI", "Windows · ACPI zone"),
             Self::Windows => "Windows",
             Self::Demo => "Demo",
         }
@@ -126,6 +128,7 @@ impl Chain {
                             .filter(|s| s.valid())
                             .map(|s| (s, Provider::Http))
                     })
+                    .or_else(|| reader.as_mut().and_then(wmi::Reader::sample_acpi))
                     .unwrap_or_default();
                 if tx.send((Instant::now(), reading)).is_err() {
                     break;

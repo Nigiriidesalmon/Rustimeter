@@ -23,6 +23,7 @@ pub enum Action {
     Rate(u32),
     Module(Module),
     Capture,
+    CpuClock,
     Admin,
     Retry,
     Compact,
@@ -49,6 +50,7 @@ impl Action {
             Self::Compact => c.compact = !c.compact,
             Self::Through => c.click_through = !c.click_through,
             Self::Capture => c.capture = !c.capture,
+            Self::CpuClock => c.cpu_clock = !c.cpu_clock,
             _ => {}
         }
     }
@@ -102,6 +104,7 @@ fn controls(hud: &Hud) -> Vec<Control> {
     if !hud.demo {
         add(Capture, 23., 436., 213., 27.);
     }
+    add(CpuClock, 318., 497., 152., 26.);
     if let Some(code) = hud.fps_error {
         add(if code == 5 { Admin } else { Retry }, 245., 444., 226., 35.);
     }
@@ -237,11 +240,7 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
         13.,
         true,
         p.text,
-        &format!(
-            "{} · {}",
-            lang.text("Sensores CPU", "CPU sensors"),
-            source.name(lang)
-        ),
+        &format!("CPU · {}", source.name(lang)),
     );
     let details = if !active {
         lang.text(
@@ -499,6 +498,7 @@ pub fn paint(c: &Canvas, h: &Hud, hover: Option<Action>, warning: Option<&str>, 
                 cfg.capture,
                 lang.text("Captura de FPS · ETW", "FPS capture · ETW"),
             ),
+            CpuClock => check(cfg.cpu_clock, lang.text("Frecuencia CPU", "CPU clock")),
             Startup => {
                 use crate::startup::State;
                 check(
@@ -597,6 +597,9 @@ mod tests {
         );
         assert_eq!(hit(&h, 45., 662.), Some(Action::Startup));
         assert_eq!(hit(&h, 180., 711.), Some(Action::Exit));
+        assert_eq!(hit(&h, 340., 497.), Some(Action::CpuClock));
+        Action::CpuClock.change(&mut h.config, 0.);
+        assert!(!h.config.cpu_clock);
         assert!(hit(&h, 310., 446.).is_none());
         h.fps_error = Some(5);
         assert_eq!(hit(&h, 310., 446.), Some(Action::Admin));

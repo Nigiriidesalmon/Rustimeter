@@ -53,7 +53,7 @@ fn help(lang: Language) -> String {
   --scale 0.75..3  --opacity 0..100
   --layout Cards|Minimal|Vibrant
   --theme Mint|Amethyst|Amber|Cyan|Monochrome|Thermal
-  --fps | --no-fps     --lhm 8085
+  --fps | --no-fps     --clock | --no-clock     --lhm 8085
   --snapshot hud.png   --report report.txt",
         env!("CARGO_PKG_VERSION"),
         lang.text(
@@ -125,6 +125,8 @@ impl Options {
                     }
                 }
                 Some("--no-fps") => opts.cfg.capture = false,
+                Some("--clock") => opts.cfg.cpu_clock = true,
+                Some("--no-clock") => opts.cfg.cpu_clock = false,
                 Some("--lhm") => {
                     opts.port = Some(
                         args.next()
@@ -428,6 +430,8 @@ mod tests {
         assert_eq!(o.snapshot, Some("vista previa.png".into()));
         assert_eq!(o.report, Some("informe.txt".into()));
         assert!(options(&["--no-fps", "--fps"]).cfg.wants_fps());
+        assert!(!options(&["--no-clock"]).cfg.cpu_clock);
+        assert!(options(&["--no-clock", "--clock"]).cfg.cpu_clock);
         assert_eq!(options(&[]).cfg, Config::default());
     }
 

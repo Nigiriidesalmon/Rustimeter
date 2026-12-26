@@ -158,6 +158,7 @@ pub struct Config {
     pub language: Language,
     pub position: Option<[i32; 2]>,
     pub capture: bool,
+    pub cpu_clock: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -174,6 +175,7 @@ impl Default for Config {
             language: Language::default(),
             position: None,
             capture: true,
+            cpu_clock: true,
         }
     }
 }
@@ -306,6 +308,7 @@ mod tests {
             assert_eq!(config.opacity, 77);
             assert_eq!(config.shortcut, Shortcut::default());
             assert_eq!(config.language, Language::Es);
+            assert!(config.cpu_clock);
         }
     }
     #[test]

@@ -98,7 +98,7 @@ impl Hud {
                         false,
                     );
                     power(s.sensors.power);
-                } else {
+                } else if self.config.cpu_clock {
                     c.chart(
                         [185., y, 114., 34.],
                         &self.history[Cpu as usize],
@@ -106,6 +106,13 @@ impl Hud {
                         false,
                     );
                     c.text(326., y, 14., true, p.text, &self.clock());
+                } else {
+                    c.chart(
+                        [185., y, 205., 34.],
+                        &self.history[Cpu as usize],
+                        color,
+                        false,
+                    );
                 }
             }
             Gpu => {

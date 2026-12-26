@@ -96,7 +96,7 @@ impl Hud {
                 } else {
                     (s.gpu.temp, s.gpu.power)
                 };
-                let temp = if t.is_none() && m == Cpu {
+                let temp = if t.is_none() && m == Cpu && self.config.cpu_clock {
                     self.clock()
                 } else {
                     val(t, " °C")
