@@ -23,6 +23,7 @@ pub struct Hud {
     pub config: Config,
     pub demo: bool,
     pub editing_fields: bool,
+    pub settings_tab: crate::settings::Tab,
     pub update: crate::updater::State,
     pub startup: crate::startup::State,
     pub sample: Sample,
@@ -43,6 +44,7 @@ impl Hud {
             config,
             demo,
             editing_fields: false,
+            settings_tab: crate::settings::Tab::default(),
             update: Default::default(),
             startup: Default::default(),
             sample: Sample::default(),
@@ -210,11 +212,20 @@ impl Hud {
     fn top(&self) -> f32 {
         if self.compact() { 7. } else { 40. }
     }
-    fn rows(&self) -> impl Iterator<Item = Module> {
+    // Keep the compact default, but respect an explicit move of Frametime.
+    fn inline_time(&self) -> bool {
         let c = self.config;
-        c.modules.visible().filter(move |&m| {
-            !(c.layout == Layout::Cards && m == Frame && c.modules.fps && c.selection(Frame) == 1)
-        })
+        c.layout == Layout::Cards
+            && c.modules.fps
+            && c.modules.frametime
+            && c.order.last() == Some(&Frame)
+            && c.selection(Frame) == 1
+    }
+    fn rows(&self) -> impl Iterator<Item = Module> {
+        let inline = self.inline_time();
+        self.config
+            .ordered_visible()
+            .filter(move |&m| m != Frame || !inline)
     }
     fn step(&self) -> f32 {
         if self.config.layout == Layout::Vibrant {
@@ -267,15 +278,24 @@ impl Hud {
     }
     pub fn paint(&self, c: &Canvas) {
         c.clear();
-        let p = self.config.theme.palette();
+        let p = self.config.theme.palette_with(self.config.accent);
         let (w, h) = self.size();
         let opacity = self.config.opacity;
+        let text_only = self.config.text_only;
         let bar = self.config.layout == Layout::Minimal;
         let radius = if bar { 10. } else { 16. };
-        c.background([0., 0., w - 1., h - 1.], radius, p.track, opacity);
-        c.background([1., 1., w - 3., h - 3.], radius - 1., p.bg, opacity);
+        // Fully transparent pixels pass mouse input through layered windows.
+        if (text_only || opacity == 0) && !self.config.click_through {
+            c.rect(0., 0., w - 1., h - 1., radius, 0x01000000);
+        }
+        if !text_only {
+            c.background([0., 0., w - 1., h - 1.], radius, p.track, opacity);
+            c.background([1., 1., w - 3., h - 3.], radius - 1., p.bg, opacity);
+        }
+        c.set_shadow(text_only);
         if bar {
             self.minimal(c, p);
+            c.set_shadow(false);
             return;
         }
         if !self.compact() {
@@ -296,13 +316,16 @@ impl Hud {
         }
         for (i, m) in self.rows().enumerate() {
             let y = self.top() + i as f32 * self.step();
-            c.background([7., y, w - 15., self.step() - 4.], 10., p.panel, opacity);
+            if !text_only {
+                c.background([7., y, w - 15., self.step() - 4.], 10., p.panel, opacity);
+            }
             if self.config.layout == Layout::Cards {
                 self.card(c, p, m, y + 21.);
             } else {
                 self.vibrant(c, p, m, y + 31.);
             }
         }
+        c.set_shadow(false);
     }
     fn header(&self, c: &Canvas, p: Palette, w: f32) {
         c.line(
@@ -385,6 +408,23 @@ fn icon(c: &Canvas, index: usize, x: f32, y: f32, dim: u32) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn moving_frametime_out_of_the_last_slot_creates_a_card() {
+        let mut h = Hud::new(
+            Config {
+                layout: Layout::Cards,
+                ..Default::default()
+            },
+            true,
+        );
+        let height = h.size().1;
+        assert!(h.inline_time());
+        h.config.move_module(Frame, -1);
+        assert_eq!(h.rows().collect::<Vec<_>>(), [Fps, Cpu, Gpu, Frame, Ram]);
+        assert!(h.size().1 > height);
+        h.config.move_module(Frame, 1);
+        assert_eq!(h.size().1, height);
+    }
     #[test]
     fn restoring_metrics_preserves_rendering() {
         use crate::{

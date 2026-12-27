@@ -60,7 +60,8 @@ impl Theme {
         }
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Module {
     Fps,
     Cpu,
@@ -119,9 +120,6 @@ impl Modules {
             Module::Frame => &mut self.frametime,
         };
         *b = !*b;
-    }
-    pub fn visible(self) -> impl Iterator<Item = Module> {
-        Module::ALL.into_iter().filter(move |&m| self.has(m))
     }
 }
 
@@ -231,6 +229,20 @@ impl Config {
             self.fields[m as usize] = next;
         }
     }
+    pub fn ordered_visible(self) -> impl Iterator<Item = Module> {
+        self.order.into_iter().filter(move |&m| self.modules.has(m))
+    }
+    pub fn move_module(&mut self, m: Module, delta: isize) {
+        let Some(pos) = self.order.iter().position(|&x| x == m) else {
+            return;
+        };
+        if let Some(target) = pos
+            .checked_add_signed(delta)
+            .filter(|&i| i < self.order.len())
+        {
+            self.order.swap(pos, target);
+        }
+    }
 }
 
 pub const RATES: [u32; 3] = [250, 500, 1000];
@@ -243,8 +255,11 @@ pub struct Config {
     pub scale: u16,
     pub refresh_ms: u32,
     pub modules: Modules,
+    pub order: [Module; 5],
     pub fields: [u8; 5],
     pub compact: bool,
+    pub text_only: bool,
+    pub accent: Option<u32>,
     pub click_through: bool,
     pub shortcut: Shortcut,
     pub language: Language,
@@ -262,8 +277,11 @@ impl Default for Config {
             scale: 100,
             refresh_ms: 500,
             modules: Modules::default(),
+            order: Module::ALL,
             fields: [0; 5],
             compact: false,
+            text_only: false,
+            accent: None,
             click_through: false,
             shortcut: Shortcut::default(),
             language: Language::default(),
@@ -312,6 +330,10 @@ impl Config {
         if !RATES.contains(&cfg.refresh_ms) {
             cfg.refresh_ms = 500;
         }
+        if !Module::ALL.into_iter().all(|m| cfg.order.contains(&m)) {
+            cfg.order = Module::ALL;
+        }
+        cfg.accent = cfg.accent.map(|v| v & 0x00ff_ffff);
         cfg.position = cfg
             .position
             .filter(|xy| xy.iter().all(|n| n.unsigned_abs() < 1_000_000));
@@ -445,6 +467,17 @@ mod tests {
         assert!(c.clock_enabled());
         c.set_clock(false);
         assert_eq!(c.selection(Module::Cpu), 2);
+        c.move_module(Module::Gpu, -1);
+        assert_eq!(
+            c.ordered_visible().collect::<Vec<_>>(),
+            vec![
+                Module::Fps,
+                Module::Gpu,
+                Module::Cpu,
+                Module::Ram,
+                Module::Frame
+            ]
+        );
     }
     #[test]
     fn persistence_and_range_checks() {

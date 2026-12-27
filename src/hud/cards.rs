@@ -76,7 +76,7 @@ impl Hud {
                     c.text(x + 56., y, 15., true, p.text, &self.low());
                     x += 108.;
                 }
-                let ft = self.config.modules.frametime && self.config.selection(Frame) == 1;
+                let ft = self.inline_time();
                 let right = end + if ft { 330. } else { 399. };
                 c.chart(
                     [x, y, right - x, 22.],

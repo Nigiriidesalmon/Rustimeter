@@ -7,12 +7,16 @@ pub struct Palette {
     pub text: u32,
     pub dim: u32,
     pub accent: u32,
+    cool: u32,
     secondary: u32,
     third: u32,
     thermal: bool,
 }
 impl Theme {
     pub fn palette(self) -> Palette {
+        self.palette_with(None)
+    }
+    pub fn palette_with(self, custom_accent: Option<u32>) -> Palette {
         let (bg, panel, track, dim, accent, secondary, third) = match self {
             Theme::Mint => (
                 0x0e1216, 0x181d22, 0x323d43, 0xacbac4, 0x4be4ae, 0x6acfff, 0xc0adff,
@@ -44,7 +48,8 @@ impl Theme {
                 0xfff4f7fa
             },
             dim: opaque(dim),
-            accent: opaque(accent),
+            accent: opaque(custom_accent.unwrap_or(accent)),
+            cool: opaque(accent),
             secondary: opaque(secondary),
             third: opaque(third),
             thermal: self == Theme::Thermal,
@@ -84,7 +89,7 @@ impl Palette {
             (35., 70., 95.)
         };
         if v < mid {
-            mix(self.accent, self.secondary, (v - start) / (mid - start))
+            mix(self.cool, self.secondary, (v - start) / (mid - start))
         } else {
             mix(self.secondary, self.third, (v - mid) / (end - mid))
         }
@@ -94,6 +99,17 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_accent_preserves_thermal_scale() {
+        let p = Theme::Thermal.palette_with(Some(0xc795ff));
+        assert_eq!(p.accent, 0xffc795ff);
+        for temp in [30., 54., 82., 95.] {
+            assert_eq!(
+                p.level(Some(temp), true, 0),
+                Theme::Thermal.palette().level(Some(temp), true, 0)
+            );
+        }
+    }
     #[test]
     fn thermal_transitions_and_gray() {
         let p = Theme::Thermal.palette();

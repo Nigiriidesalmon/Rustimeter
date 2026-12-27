@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.6.2    /    Windows x64 · MSVC
+RUSTIMETER    /    0.6.3    /    Windows x64 · MSVC
 
 Si tienes una instancia anterior abierta, ciérrala antes de iniciar la nueva.
 For the English guide, see README.txt.
@@ -22,7 +22,11 @@ descarga el ZIP.
 
 AJUSTES
 
-En Ajustes, pulsa «Elegir métricas» para elegir qué datos muestra cada módulo. Por ejemplo, en CPU deja solo °C y W. «Restablecer métricas» recupera las vistas automáticas. «Buscar ahora» consulta GitHub incluso si desactivas la búsqueda al iniciar.
+En Aspecto puedes elegir el color de acento y activar el fondo transparente con sombra. Thermal conserva la escala de temperatura y carga.
+En Módulos, usa las flechas para cambiar el orden. Restaurar orden conserva las métricas. En Cards, Frametime al final se integra en FPS si solo muestra el tiempo. Muévelo hacia arriba para darle su propia tarjeta.
+En Sistema se configuran el atajo, el inicio con Windows y las actualizaciones.
+
+En Módulos, pulsa «Elegir métricas» para elegir qué datos muestra cada módulo. Por ejemplo, en CPU deja solo °C y W. «Restablecer métricas» recupera las vistas automáticas. «Buscar ahora» consulta GitHub incluso si desactivas la búsqueda al iniciar.
 
 Pulsa el botón de tres puntos o haz clic derecho en el HUD.
 Arrastra la cabecera o las etiquetas para moverlo. Las flechas ocultan
@@ -41,7 +45,7 @@ Para jugar, prueba el modo ventana sin bordes.
 
 FPS Y FRAMETIME
 
-Si Windows deniega el acceso a ETW, abre Ajustes y pulsa "Reiniciar con
+Si Windows deniega el acceso a ETW, abre Ajustes → Módulos y pulsa "Reiniciar con
 permisos (Admin)". La petición de UAC es opcional. Si la cancelas, puedes
 seguir utilizando el visor. No se modifican los permisos de tu cuenta.
 Vuelve al juego para obtener muestras. El 1% low requiere cien intervalos.
@@ -85,6 +89,6 @@ https://github.com/Nigiriidesalmon/Rustimeter
 
 Inicio con Windows y bandeja del sistema
 
-Guarda la carpeta extraída en una ubicación estable y activa Ajustes → Iniciar con Windows. Rustimeter abre el HUD al iniciar sesión con tu usuario, sin solicitar elevación automática. Para desactivarlo, desmarca la casilla antes de eliminar el programa. Si mueves el ejecutable, vuelve a activar la opción desde la nueva ubicación.
+Guarda la carpeta extraída en una ubicación estable y activa Ajustes → Sistema → Iniciar con Windows. Rustimeter abre el HUD al iniciar sesión con tu usuario, sin solicitar elevación automática. Para desactivarlo, desmarca la casilla antes de eliminar el programa. Si mueves el ejecutable, vuelve a activar la opción desde la nueva ubicación.
 
 El icono de pulso aparece junto al reloj o dentro de la flecha de iconos ocultos. Un clic abre Ajustes. Con el botón derecho puedes cambiar el paso de clics o elegir Salir de Rustimeter. Salir guarda las preferencias y mantiene el inicio automático que hayas elegido.

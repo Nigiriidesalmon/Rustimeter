@@ -624,6 +624,11 @@ impl Window {
         self.panel.recording = false;
         let before = self.hud.config;
         match action {
+            Action::Tab(tab) => {
+                self.hud.settings_tab = tab;
+                self.panel.focus = None;
+                return Ok(());
+            }
             Action::EditFields => {
                 self.hud.editing_fields = !self.hud.editing_fields;
                 self.panel.focus = None;
@@ -718,6 +723,7 @@ impl Window {
         if before.layout != after.layout
             || before.scale != after.scale
             || before.fields != after.fields
+            || before.order != after.order
             || before.modules != after.modules
             || before.compact != after.compact
         {

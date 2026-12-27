@@ -1,4 +1,4 @@
-RUSTIMETER    /    0.6.2    /    Windows x64 · MSVC
+RUSTIMETER    /    0.6.3    /    Windows x64 · MSVC
 
 For Spanish instructions, see LEEME.txt.
 
@@ -20,7 +20,11 @@ Setup. A portable copy is left untouched. To stay portable, use the ZIP.
 
 SETTINGS
 
-In Settings, select “Choose metrics” to customize each module. For example, keep only °C and W for CPU. “Reset metrics” restores automatic layouts. “Check now” contacts GitHub even if startup checks are off.
+In Appearance, choose an accent or enable a transparent background with text shadows. Thermal keeps its temperature and load scale.
+In Modules, use the arrows to reorder rows. Reset order preserves your metrics. In Cards, Frametime at the end shares the FPS row when only time is selected. Move it up to give it a separate card.
+System contains the shortcut, startup and update controls.
+
+In Modules, select “Choose metrics” to customize each module. For example, keep only °C and W for CPU. “Reset metrics” restores automatic layouts. “Check now” contacts GitHub even if startup checks are off.
 
 Right-click the HUD or select the three dots.
 Choose English at the top of Settings, or start with
@@ -80,6 +84,6 @@ https://github.com/Nigiriidesalmon/Rustimeter
 
 Windows startup and system tray
 
-Extract the ZIP to a permanent folder and enable Settings → Start with Windows. Rustimeter opens when you sign in, without requesting elevation. Clear the checkbox before removing the app. If you move the executable, enable startup again from the new location.
+Extract the ZIP to a permanent folder and enable Settings → System → Start with Windows. Rustimeter opens when you sign in, without requesting elevation. Clear the checkbox before removing the app. If you move the executable, enable startup again from the new location.
 
 Look for the pulse icon near the clock or under the hidden icons arrow. Click it to open Settings. Right-click it to toggle click-through or choose Exit Rustimeter. Exiting saves preferences and keeps your startup choice.

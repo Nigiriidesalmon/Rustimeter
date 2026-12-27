@@ -1,6 +1,7 @@
 //! One premultiplied BGRA DIB shared by GDI+ and UpdateLayeredWindow.
 use crate::config::Language;
 use std::{
+    cell::Cell,
     os::windows::ffi::OsStrExt,
     path::Path,
     ptr::{null, null_mut},
@@ -49,6 +50,7 @@ pub struct Canvas {
     format: *mut GpStringFormat,
     width: i32,
     height: i32,
+    shadow: Cell<bool>,
 }
 struct Stroke(*mut GpPen);
 impl Drop for Stroke {
@@ -86,11 +88,9 @@ fn fill(color: u32) -> Fill {
 
 impl Canvas {
     pub fn new(width: f32, height: f32, scale: f32, lang: Language) -> Result<Self, String> {
-        let mut c = Self {
-            width: (width * scale).round() as i32,
-            height: (height * scale).round() as i32,
-            ..Default::default()
-        };
+        let mut c = Self::default();
+        c.width = (width * scale).round() as i32;
+        c.height = (height * scale).round() as i32;
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -298,6 +298,9 @@ impl Canvas {
             self.dot(x, y, 2.1, color);
         }
     }
+    pub fn set_shadow(&self, on: bool) {
+        self.shadow.set(on);
+    }
     pub fn text(&self, x: f32, y: f32, size: f32, bold: bool, color: u32, s: &str) {
         let brush = fill(color);
         let mut font = null_mut();
@@ -310,6 +313,23 @@ impl Canvas {
         };
         unsafe {
             if GdipCreateFont(self.family, size, i32::from(bold), UnitPixel, &mut font) == 0 {
+                if self.shadow.get() && (color >> 24) > 0x40 {
+                    let drop_brush = fill(0xb800_0000);
+                    let shadow_rect = RectF {
+                        X: rect.X + 1.2,
+                        Y: rect.Y + 1.2,
+                        ..rect
+                    };
+                    GdipDrawString(
+                        self.g,
+                        chars.as_ptr(),
+                        chars.len() as i32,
+                        font,
+                        &shadow_rect,
+                        self.format,
+                        drop_brush.0.cast(),
+                    );
+                }
                 GdipDrawString(
                     self.g,
                     chars.as_ptr(),
